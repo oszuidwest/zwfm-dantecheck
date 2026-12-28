@@ -82,7 +82,9 @@ func TestWatchGaps(t *testing.T) {
 	w.Add(watchFrom.Add(time.Second), dante.Snapshot{ListenFailed: true, Missing: "Adapter gone"})
 	w.Add(watchFrom.Add(time.Hour), stale) // the PC just woke up
 	for i := range 60 {
-		w.Add(watchFrom.Add(time.Hour+time.Duration(i+1)*time.Second), fresh)
+		now := watchFrom.Add(time.Hour + time.Duration(i+1)*time.Second)
+		fresh.Devices = []dante.Device{{Name: "Mixer", Heard: now}}
+		w.Add(now, fresh)
 	}
 	if r := w.Result(); r.Level != Unknown {
 		t.Errorf("a good minute hides the gap: %+v", r)
