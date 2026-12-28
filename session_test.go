@@ -75,7 +75,7 @@ func TestSession(t *testing.T) {
 		t.Errorf("at the start: %+v", v)
 	}
 	v := wait(t, s, over)
-	contains(t, text(v), "Other flow, ", " to MIXER, flow 1: ", " | Adapter type | ", "MIXER to STUDIO-PC, ", " of 4.0 ms", "Results for adapter "+o.adapter.Name+", ")
+	contains(t, text(v), "Other flow, ", " to MIXER, flow 1: ", " | Adapter type | ", "MIXER to STUDIO-PC, ", " of 4.0 ms", ". Results for adapter "+o.adapter.Name)
 	if !v.Checked || !slices.Contains(v.Flows, "MIXER to STUDIO-PC") {
 		t.Errorf("after a check: %+v", v)
 	}
@@ -120,8 +120,10 @@ func TestSessionWatches(t *testing.T) {
 	if err != nil || len(files) != 1 {
 		t.Fatalf("%q, %v", files, err)
 	}
-	if want := "Report: " + files[0]; running.Banner.Title != "Watch running" || running.Status != want || v.Status != want {
-		t.Errorf("title %q, status %q then %q, want %q", running.Banner.Title, running.Status, v.Status, want)
+	want := "Report: " + files[0]
+	times := check.Clock(s.latest.Started) + " to " + check.Clock(s.latest.Ended) + ". "
+	if running.Banner.Title != "Watch running" || running.Status != want || v.Status != times+want {
+		t.Errorf("title %q, status %q then %q, want %q", running.Banner.Title, running.Status, v.Status, times+want)
 	}
 	saved, err := os.ReadFile(files[0])
 	if err != nil {
@@ -168,7 +170,7 @@ func TestSessionCannotSave(t *testing.T) {
 	running := wait(t, s, func(v view) bool { return strings.HasPrefix(v.Status, "Cannot save the report: ") })
 	contains(t, running.Banner.Title, "Watch running")
 	s.halt()
-	contains(t, text(s.view()), "Cannot save the report: ", "Measured for")
+	contains(t, text(s.view()), check.Clock(s.latest.Ended)+". Cannot save the report: ", "Measured for")
 }
 
 // The results must never seem to be about another adapter.

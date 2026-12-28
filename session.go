@@ -237,13 +237,17 @@ func flowsOf(e examination) []string {
 }
 
 func statusOf(e examination) string {
+	var when string
+	if !e.Ended.IsZero() {
+		when = check.Clock(e.Started) + " to " + check.Clock(e.Ended) + ". "
+	}
 	switch {
 	case e.Unsaved != "":
-		return "Cannot save the report: " + e.Unsaved
+		return when + "Cannot save the report: " + e.Unsaved
 	case e.Watch:
-		return "Report: " + e.Report
-	case !e.Ended.IsZero():
-		return "Results for adapter " + e.Adapter + ", " + check.Clock(e.Started) + " to " + check.Clock(e.Ended)
+		return when + "Report: " + e.Report
+	case when != "":
+		return when + "Results for adapter " + e.Adapter
 	}
 	return "dantecheck only reads and listens. It never changes a setting."
 }
