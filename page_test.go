@@ -124,8 +124,8 @@ func TestPageWatches(t *testing.T) {
 	_, get := browse(t, o)
 	get("/start", url.Values{"adapter": {o.adapter.Name}, "watch": {"yes"}})
 	var text string
-	for range 100 { // until the flows are there
-		if _, text = get("/", nil); strings.Contains(text, `class="meter`) {
+	for range 100 { // until this PC and its flows are known
+		if _, text = get("/", nil); strings.Contains(text, "MIXER to STUDIO-PC") {
 			break
 		}
 		time.Sleep(100 * time.Millisecond)
