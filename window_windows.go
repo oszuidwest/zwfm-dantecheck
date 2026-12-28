@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"crypto/rand"
-	"errors"
 	"log"
 	"os"
 	"path/filepath"
@@ -49,7 +48,7 @@ func showWindow(ctx context.Context, url string, closed func()) error {
 	dpi, _, _ := getDpiForSystem.Call()
 	screenWidth, _, _ := getSystemMetrics.Call(0)
 	screenHeight, _, _ := getSystemMetrics.Call(1)
-	w := webview2.NewWithOptions(webview2.WebViewOptions{
+	w := openWindow(webview2.WebViewOptions{
 		DataPath:  data,
 		AutoFocus: true,
 		WindowOptions: webview2.WindowOptions{
@@ -58,13 +57,20 @@ func showWindow(ctx context.Context, url string, closed func()) error {
 		},
 	})
 	if w == nil {
-		return errors.New("the window cannot open")
+		return nil // the library already showed any other error
 	}
 	defer context.AfterFunc(ctx, func() { w.Dispatch(w.Terminate) })()
 	w.Navigate(url)
 	w.Run()
 	closed() // end the load first: removing the folder can take seconds
 	return nil
+}
+
+// openWindow returns nil if someone closes the window before the page is there. The library
+// panics then.
+func openWindow(o webview2.WebViewOptions) webview2.WebView {
+	defer func() { _ = recover() }()
+	return webview2.NewWithOptions(o)
 }
 
 // makeDataDir makes a folder for WebView2. If dantecheck runs as administrator, WebView2 still
