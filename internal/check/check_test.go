@@ -115,6 +115,7 @@ func TestJudge(t *testing.T) {
 			f.Network.Value.Heard, f.Network.Value.Up, f.Network.Value.Missing = time.Time{}, false, "Not heard" // but a receiver asked for its audio
 		}, "Latency", Unknown, "1 flow."},
 		{"Dante on this PC is gone", func(f *Facts) { f.Network.Value.Up, f.Network.Value.Missing = false, "Gone" }, "Latency", Bad, "Gone"},
+		{"no flows", flows("No audio flows"), "Latency", Unknown, "No audio flows"},
 		{"no latency", flows("Latency", dante.Flow{}), "Latency", Unknown, "Latency unknown"},
 		{"setting unknown", flows("Setting", dante.Flow{Peak: 2 * ms}, dante.Flow{Peak: ms}), "Latency", Unknown, "Up to 2.0 ms with an unknown setting"},
 		{"one setting unknown", flows("Setting", dante.Flow{Peak: 8 * ms}, dante.Flow{Peak: ms}, measured(2*ms, 0, 0)), "Latency", Unknown, "Up to 20% of the latency setting (2.0 ms), up to 8.0 ms with an unknown setting, 0 new late packets reported"},
