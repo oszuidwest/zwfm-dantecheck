@@ -165,8 +165,9 @@ func TestSessionCannotSave(t *testing.T) {
 	}
 	s := open(t, o)
 	start(t, s, o.forWatch())
-	v := wait(t, s, func(v view) bool { return strings.HasPrefix(v.Status, "Cannot save the report: ") })
-	contains(t, text(v), "Measured for")
+	wait(t, s, func(v view) bool { return strings.HasPrefix(v.Status, "Cannot save the report: ") })
+	s.halt()
+	contains(t, text(s.view(time.Now())), "Cannot save the report: ", "Measured for")
 }
 
 // The results must never seem to be about another adapter.
@@ -236,8 +237,10 @@ func TestRows(t *testing.T) {
 			{Name: "Bad", Level: check.Bad, Found: "found", Advice: "advice", About: "about", Flows: []dante.Flow{
 				{Sender: "A", Receiver: "B", Number: 1, Counted: true, Peak: 2900 * time.Microsecond, Limit: 10 * ms, Late: 7}, // late before this check
 				{Sender: "A", Receiver: "B", Number: 2, Peak: 12 * ms, Limit: 10 * ms},
+				{Sender: "A", Receiver: "B", Number: 3, Peak: 5 * ms, Limit: 10 * ms},
 				{Sender: "C", Receiver: "A", Number: 1, Peak: ms, Limit: 10 * ms, Late: 1, NewLate: 1},
-				{Sender: "C", Receiver: "A", Number: 2, Peak: ms}, // setting not known yet
+				{Sender: "C", Receiver: "A", Number: 2, Peak: ms, Limit: 10 * ms}, // not counted all the time
+				{Sender: "C", Receiver: "A", Number: 3, Peak: ms},                 // setting not known yet
 			}},
 		},
 		Planned: []check.Phase{{Name: "One"}, {Name: "Two", Length: time.Second}, {Name: "Three"}},
@@ -252,8 +255,12 @@ func TestRows(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Errorf("%q, want %q", got, want)
 	}
-	if want := "Bad: found\nadvice\nOK: A to B, flow 1, 2.9 ms of 10.0 ms\nProblem: A to B, flow 2, 12.0 ms of 10.0 ms\n" +
-		"Problem: C to A, flow 1, 1.0 ms of 10.0 ms\n\nabout"; rows[0].Detail != want {
+	if want := "Bad: found\nadvice\n" +
+		"OK: A to B, flow 1, 2.9 ms of 10.0 ms\n" +
+		"Problem: A to B, flow 2, 12.0 ms of 10.0 ms\n" +
+		"Warning: A to B, flow 3, 5.0 ms of 10.0 ms\n" +
+		"Problem: C to A, flow 1, 1.0 ms of 10.0 ms\n" +
+		"Unknown: C to A, flow 2, 1.0 ms of 10.0 ms\n\nabout"; rows[0].Detail != want {
 		t.Errorf("%q, want %q", rows[0].Detail, want)
 	}
 	e.Done = true
@@ -270,7 +277,7 @@ func TestBanner(t *testing.T) {
 	t.Parallel()
 	result := func(name string, level check.Level) check.Result { return check.Result{Name: name, Level: level} }
 	good, slow, broken := result("Address", check.Good), result("Power plan", check.Warning), result("Link speed", check.Bad)
-	late := check.Result{Name: "Latency", Level: check.Bad, Symptom: true}
+	late, calm := check.Result{Name: "Latency", Level: check.Bad, Symptom: true}, check.Result{Name: "Idle", Level: check.Good, Symptom: true}
 	for _, c := range []struct {
 		e     examination
 		level check.Level
@@ -281,7 +288,7 @@ func TestBanner(t *testing.T) {
 		{examination{Done: true, Results: []check.Result{slow, broken, result("Driver", check.Bad)}}, check.Bad, "Problems found: Fix first: Link speed, Driver, Power plan."},
 		{examination{Done: true, Results: []check.Result{good}, Tested: []check.Result{{Name: "Overload", Level: check.Warning, Symptom: true}, {Name: "Memory", Level: check.Warning, Symptom: true}}}, check.Warning, "Look at: Overload, Memory."},
 		{examination{Done: true, Results: []check.Result{slow, broken, result("Sleep", check.Warning), late}}, check.Bad, "Fix first: Link speed, Power plan, Sleep. Then"},
-		{examination{Done: true, Results: []check.Result{good}, Tested: []check.Result{late, good}}, check.Bad, "No other check shows a cause"},
+		{examination{Done: true, Results: []check.Result{good}, Tested: []check.Result{calm, late, calm}}, check.Bad, "No other check shows a cause"},
 		{examination{Done: true, Results: []check.Result{good, result("Driver", check.Unknown), result("Sleep", check.Unknown)}}, check.Unknown, "Unknown: 2."},
 		{examination{Done: true, Stopped: true, Results: []check.Result{good}}, check.Unknown, "Stopped: These are the results so far. No problems found"},
 		{examination{Done: true, Stopped: true, Results: []check.Result{good, result("Driver", check.Unknown)}}, check.Unknown, "Stopped: These are the results so far. Unknown: 1."},
