@@ -28,7 +28,7 @@ const updateList = (old, fresh) => {
     const focused = again(old.querySelector('summary:focus, .help:focus'));
     const reading = again(old.querySelector('.help:has(+ :popover-open)'));
     old.replaceWith(fresh);
-    if (focused) (focused.checkVisibility() ? focused : is).focus({ preventScroll: true });
+    if (focused) (focused.checkVisibility() ? focused : is).focus();
     if (reading?.checkVisibility()) reading.click();
   }
 };
