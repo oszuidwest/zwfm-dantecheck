@@ -13,7 +13,8 @@ import (
 	"github.com/oszuidwest/zwfm-dantecheck/internal/dante"
 )
 
-// fakeNetwork gives these snapshots, and the last one again and again. Restart skips one.
+// fakeNetwork gives these snapshots, and the last one again and again. Restart skips one, and a
+// phase starts with one.
 type fakeNetwork []dante.Snapshot
 
 func (n *fakeNetwork) Restart() { n.Snapshot() }
@@ -93,13 +94,14 @@ func TestLoadJudges(t *testing.T) {
 		{"no load on a core, but late", t.Context(), Phase{full: true}, late, false, 2, Bad, "The latency is too high"},
 		{"no load on a core", t.Context(), Phase{full: true}, good, true, 2, Unknown, "does not count"},
 		{"not complete", t.Context(), short, fakeNetwork{partly}, true, 2, Unknown, "Gone."},
+		{"cannot listen, so no load", t.Context(), long, fakeNetwork{gone}, true, 2, Unknown, "Gone"},
 		{"cancelled", cancelled, long, good, false, 1, Unknown, "Stopped during this phase"},
 		{"cancelled, but little headroom", cancelled, long, fakeNetwork{tight}, false, 1, Warning, "Keep the peak latency below 50%"},
 		{"cancelled, but late", cancelled, long, late, false, 1, Bad, "The latency is too high"},
-		{"late", t.Context(), long, fakeNetwork{gone}, true, 1, Bad, "Audio may drop out. Gone. The stress test stopped here."},
+		{"late", t.Context(), long, fakeNetwork{good[0], good[0], gone}, true, 1, Bad, "Audio may drop out. Gone. The stress test stopped here."},
 		{"late, still listening", t.Context(), long, late, true, 1, Bad, "Audio may drop out. The stress test stopped here."},
-		{"late, go on", t.Context(), short, fakeNetwork{gone}, false, 2, Bad, "Audio may drop out. Gone."},
-		{"late, then another sender", t.Context(), long, fakeNetwork{gone, gone, others}, true, 1, Warning, "The stress test stopped here."},
+		{"late, go on", t.Context(), short, fakeNetwork{good[0], good[0], gone}, false, 2, Bad, "Audio may drop out. Gone."},
+		{"late, then another sender", t.Context(), long, fakeNetwork{good[0], good[0], gone, others}, true, 1, Warning, "The stress test stopped here."},
 		{"late, but no packet reported", t.Context(), short, fakeNetwork{audio(10*ms, 0)}, true, 2, Bad, "Audio may drop out."},
 	} {
 		var results []Result
