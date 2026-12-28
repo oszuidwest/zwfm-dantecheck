@@ -146,6 +146,15 @@ func TestJudge(t *testing.T) {
 	}
 }
 
+func TestRecountWithoutAdapter(t *testing.T) {
+	t.Parallel()
+	f := Facts{Drops: known(Drops{Discards: 5, New: 5})}
+	f.Recount(net.Interface{})
+	if f.Drops.Known || f.Drops.Value.New != 5 {
+		t.Errorf("%+v", f.Drops)
+	}
+}
+
 func TestDropsUntil(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {

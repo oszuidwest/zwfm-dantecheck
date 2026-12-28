@@ -156,8 +156,9 @@ type Facts struct {
 func (f *Facts) Recount(ifi net.Interface) {
 	before := f.Drops
 	f.Drops = From(readDrops(ifi))
+	f.Drops.Value.New = before.Value.New // also if the adapter is gone for a moment
 	if before.Known && f.Drops.Known {
-		f.Drops.Value.New = before.Value.New + before.Value.until(f.Drops.Value)
+		f.Drops.Value.New += before.Value.until(f.Drops.Value)
 	}
 }
 
