@@ -202,7 +202,7 @@ func (l Load) phase(ctx context.Context, p Phase) PhaseResult {
 	default:
 		r.MissingCounts = !before.Complete || !after.Complete || matched != len(before.Flows) || matched != len(after.Flows)
 		r.MissingPeak = slices.ContainsFunc(after.Flows, func(f dante.Flow) bool { return !measured[f.Key] })
-		r.Others, _ = newLate(before.Others, after.Others)
+		r.Others, _ = newLate(known, after.Others)
 	}
 	return r
 }
@@ -214,11 +214,10 @@ func newLate(before, after []dante.Flow) (late uint32, matched int) {
 		previous[f.Key] = f
 	}
 	for _, f := range after {
-		if old, ok := previous[f.Key]; ok {
-			late += f.NewLate - old.NewLate
-			if old.Counted && f.Counted {
-				matched++
-			}
+		old := previous[f.Key] // a new flow started at zero
+		late += f.NewLate - old.NewLate
+		if old.Counted && f.Counted {
+			matched++
 		}
 	}
 	return late, matched

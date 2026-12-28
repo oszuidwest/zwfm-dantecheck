@@ -54,7 +54,7 @@ func TestNewLate(t *testing.T) {
 	}
 	before := []dante.Flow{flow("a", 1, true), flow("b", 0, true), flow("gone", 0, true), flow("silent", 1, true)}
 	after := []dante.Flow{flow("a", 3, true), flow("b", 0, true), flow("new", 50, true), flow("silent", 4, false)}
-	if late, matched := newLate(before, after); late != 5 || matched != 2 {
+	if late, matched := newLate(before, after); late != 55 || matched != 2 {
 		t.Errorf("%d new late packets on %d flows", late, matched)
 	}
 }
@@ -189,18 +189,23 @@ func TestLoadCountsLateWhileSilent(t *testing.T) {
 	}
 }
 
-// The sender of a flow becomes known during the phase, and it is this PC.
-func TestLoadLearnsSender(t *testing.T) {
-	read, count := fakeNetwork(3), 0
-	l := Load{StopLate: true, Read: func() (dante.Snapshot, error) {
-		s, err := read()
-		if count++; count == 1 {
-			s.Flows, s.Others = nil, s.Flows
+// A flow starts during the phase, or its sender becomes known and it is this PC.
+func TestLoadFindsFlow(t *testing.T) {
+	for _, isKnown := range []bool{false, true} {
+		read, count := fakeNetwork(3), 0
+		l := Load{StopLate: true, Read: func() (dante.Snapshot, error) {
+			s, err := read()
+			if count++; count == 1 {
+				if isKnown {
+					s.Others = s.Flows
+				}
+				s.Flows = nil
+			}
+			return s, err
+		}}
+		if r := l.phase(t.Context(), Phase{Length: time.Hour}); r.Late != 3 {
+			t.Errorf("%+v", r)
 		}
-		return s, err
-	}}
-	if r := l.phase(t.Context(), Phase{Length: time.Hour}); r.Late != 3 {
-		t.Errorf("%+v", r)
 	}
 }
 
