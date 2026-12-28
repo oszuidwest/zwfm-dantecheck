@@ -83,7 +83,7 @@ type PhaseResult struct {
 // Result turns the outcome into a row of the report.
 func (p PhaseResult) Result() Result {
 	r := Result{Name: p.Phase.Name}
-	if p.Err != nil && Timing(p.Late, p.Share.Value) != Bad { // what went wrong still counts
+	if p.Err != nil && p.Others == 0 && Timing(p.Late, p.Share.Value) < Warning { // what was measured still counts
 		r.Found = Sentence(p.Err.Error())
 		return r
 	}
