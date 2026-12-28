@@ -78,7 +78,7 @@ func TestSequence(t *testing.T) {
 		{"restart, just below", []in{{20, 0}, {1, 36 * time.Second}}, 0, true},
 		{"restart, higher", []in{{7, 0}, {20000, 36 * time.Second}}, 0, true},
 	} {
-		var s sequence
+		var s device
 		var missed int
 		var fresh bool
 		now := time.Unix(1, 0)

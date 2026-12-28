@@ -15,7 +15,7 @@ dantecheck only reads and listens. It never changes a setting on the PC or on th
 | OK | measured, and fine |
 | Unknown | could not be measured; this never counts as fine |
 | Warning | works, but there is a weak spot |
-| Problem | something is wrong right now |
+| Problem | something is wrong |
 
 If Windows asks for network access, allow it. Otherwise dantecheck may not hear the other devices.
 

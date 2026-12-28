@@ -62,11 +62,15 @@ var savings = []struct{ value, name string }{
 // Collect reads the facts of this PC. It opens everything for reading only.
 func Collect(a dante.Adapter) Facts {
 	f := Facts{
-		CPULimit: From(readCPULimit()), Soundcard: From(readSoundcard()), FastBoot: From(readFastBoot()),
+		CPULimit: From(readCPULimit()), Soundcard: From(readSoundcard()),
 		Throttle: From(readThrottle(registry.LOCAL_MACHINE, mediaPath)), Drops: From(readDrops(a.Interface)), Address: From(readAddress(a)),
 	}
 	f.readPower()
-	row, key, err := openAdapter(a.Interface)
+	var key registry.Key
+	row, err := readRow(a.Interface)
+	if err == nil {
+		key, err = adapterKey(row.InterfaceGuid.String())
+	}
 	if err != nil {
 		why := err.Error()
 		f.Medium.Why, f.Driver.Why, f.Speed.Why, f.Savings.Why, f.PowerOff.Why, f.FlowControl.Why = why, why, why, why, why, why
@@ -92,15 +96,6 @@ func readRow(ifi net.Interface) (*windows.MibIfRow2, error) {
 		return nil, fmt.Errorf("read the network adapter: %w", err)
 	}
 	return &row, nil
-}
-
-func openAdapter(ifi net.Interface) (*windows.MibIfRow2, registry.Key, error) {
-	row, err := readRow(ifi)
-	if err != nil {
-		return nil, 0, err
-	}
-	key, err := adapterKey(row.InterfaceGuid.String())
-	return row, key, err
 }
 
 func readDrops(ifi net.Interface) (Drops, error) {
@@ -282,15 +277,10 @@ var (
 	hibernateAfter = windows.GUID{Data1: 0x9d7815a6, Data2: 0x7ee4, Data3: 0x497e, Data4: [8]byte{0x88, 0x88, 0x51, 0x5a, 0x05, 0xf0, 0x23, 0x64}}
 )
 
-// scheme is the active power plan. Call close after use.
-type scheme struct{ id *windows.GUID }
-
-func (s scheme) close() { _, _ = windows.LocalFree(windows.Handle(unsafe.Pointer(s.id))) }
-
-// value reads a setting for when the PC is plugged in.
-func (s scheme) value(group, setting *windows.GUID) (uint32, error) {
+// readPlan reads a setting of a power plan for when the PC is plugged in.
+func readPlan(id, group, setting *windows.GUID) (uint32, error) {
 	var v uint32
-	r, _, _ := readACValue.Call(0, uintptr(unsafe.Pointer(s.id)), uintptr(unsafe.Pointer(group)),
+	r, _, _ := readACValue.Call(0, uintptr(unsafe.Pointer(id)), uintptr(unsafe.Pointer(group)),
 		uintptr(unsafe.Pointer(setting)), uintptr(unsafe.Pointer(&v)))
 	if r != 0 {
 		return 0, fmt.Errorf("read the power plan: %w", syscall.Errno(r))
@@ -298,24 +288,32 @@ func (s scheme) value(group, setting *windows.GUID) (uint32, error) {
 	return v, nil
 }
 
-// readPower reads the power plan and the sleep timers that belong to it.
+// readPower reads fast startup, the active power plan and the sleep timers of that plan.
 func (f *Facts) readPower() {
-	var s scheme
-	if r, _, _ := getActiveScheme.Call(0, uintptr(unsafe.Pointer(&s.id))); r != 0 {
+	can, errCan := hibernates()
+	f.FastBoot = From(false, errCan)
+	if can { // otherwise fast startup does nothing
+		v, found, err := readNumber(registry.LOCAL_MACHINE, bootPath, "HiberbootEnabled")
+		if err == nil && !found {
+			err = errors.New("the setting was not found")
+		}
+		f.FastBoot = From(v != 0, err)
+	}
+	var id *windows.GUID
+	if r, _, _ := getActiveScheme.Call(0, uintptr(unsafe.Pointer(&id))); r != 0 {
 		why := "read the power plan: " + syscall.Errno(r).Error()
 		f.Plan.Why, f.Sleep.Why = why, why
 		return
 	}
-	defer s.close()
-	minimum, err := s.value(&processorGroup, &processorMin)
+	defer func() { _, _ = windows.LocalFree(windows.Handle(unsafe.Pointer(id))) }()
+	minimum, err := readPlan(id, &processorGroup, &processorMin)
 	name := make([]uint16, 256)
 	size := uint32(2 * len(name))
-	_, _, _ = readName.Call(0, uintptr(unsafe.Pointer(s.id)), 0, 0, uintptr(unsafe.Pointer(&name[0])), uintptr(unsafe.Pointer(&size))) // can stay empty
+	_, _, _ = readName.Call(0, uintptr(unsafe.Pointer(id)), 0, 0, uintptr(unsafe.Pointer(&name[0])), uintptr(unsafe.Pointer(&size))) // can stay empty
 	f.Plan = From(Plan{windows.UTF16ToString(name), minimum}, err)
 
-	standby, err := s.value(&sleepGroup, &standbyAfter)
-	hibernate, errValue := s.value(&sleepGroup, &hibernateAfter)
-	can, errCan := hibernates()
+	standby, err := readPlan(id, &sleepGroup, &standbyAfter)
+	hibernate, errValue := readPlan(id, &sleepGroup, &hibernateAfter)
 	if !can {
 		hibernate = 0 // then this setting does nothing
 	}
@@ -332,19 +330,6 @@ func hibernates() (bool, error) {
 		return false, fmt.Errorf("read the hibernate state: %w", err)
 	}
 	return capabilities[hiberFilePresent] != 0, nil
-}
-
-// readFastBoot reads whether fast startup is on. It only works with hibernation.
-func readFastBoot() (bool, error) {
-	can, err := hibernates()
-	if err != nil || !can {
-		return false, err
-	}
-	v, found, err := readNumber(registry.LOCAL_MACHINE, bootPath, "HiberbootEnabled")
-	if err == nil && !found {
-		err = errors.New("the setting was not found")
-	}
-	return v != 0, err
 }
 
 // readThrottle reads whether Windows limits network traffic while audio plays. That is the

@@ -50,14 +50,14 @@ type Device struct {
 
 // Snapshot is what we know at one moment.
 type Snapshot struct {
-	Problem     error     // why listening fails
-	Heard       time.Time // last message from Dante on this PC; zero without Dante
-	Up          bool      // that was recent
-	Flows       []Flow    // to or from this PC
-	Missing     string    // why Flows does not tell everything; empty if it does
-	Others      []Flow    // all other flows
-	Devices     []Device
-	FewMessages []string // devices that we know by name but hardly hear
+	ListenFailed bool      // Missing says why
+	Heard        time.Time // last message from Dante on this PC; zero without Dante
+	Up           bool      // that was recent
+	Flows        []Flow    // to or from this PC
+	Missing      string    // why Flows does not tell everything; empty if it does
+	Others       []Flow    // all other flows
+	Devices      []Device
+	FewMessages  []string // devices that we know by name but hardly hear
 }
 
 // Snapshot returns the current state. What was measured stays, also if listening fails now.
@@ -66,10 +66,7 @@ func (n *Network) Snapshot() Snapshot { return n.snapshot(time.Now()) }
 func (n *Network) snapshot(now time.Time) Snapshot {
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	var s Snapshot
-	if n.problem != nil {
-		s.Problem = fmt.Errorf("cannot listen: %w", n.problem)
-	}
+	s := Snapshot{ListenFailed: n.problem != nil}
 	names := map[string]string{}
 	for _, name := range slices.Sorted(maps.Keys(n.announced)) {
 		a := n.announced[name]
@@ -117,7 +114,7 @@ func (n *Network) snapshot(now time.Time) Snapshot {
 // missing explains why the measurement of the flows is not complete.
 func (n *Network) missing(s Snapshot, hidden bool) string {
 	switch {
-	case s.Problem != nil:
+	case s.ListenFailed:
 		return "Cannot listen: " + n.problem.Error()
 	case s.Heard.IsZero():
 		return "No Dante status messages heard from this PC"
@@ -126,7 +123,7 @@ func (n *Network) missing(s Snapshot, hidden bool) string {
 	case len(s.Flows) == 0:
 		return "No audio flows detected for this PC"
 	case n.devices[n.id].interrupted:
-		return "No status messages heard from this PC for a while"
+		return "The measurement of this PC was interrupted"
 	case hidden:
 		return "Some flows from this PC may be missing"
 	}

@@ -96,7 +96,7 @@ func (l Load) phase(ctx context.Context, p Phase) (r Result, stopped bool) {
 	loaded := make(chan error, 1)
 	go func() { loaded <- l.burden(loading, p) }()
 	for l.StopLate && dante.Sleep(loading, readEvery) {
-		if newLate(l.Network.Snapshot().Flows) > 0 {
+		if stopped = newLate(l.Network.Snapshot().Flows) > 0; stopped {
 			stop() // that is proof enough
 		}
 	}
@@ -111,9 +111,6 @@ func (l Load) phase(ctx context.Context, p Phase) (r Result, stopped bool) {
 	if busyErr == nil {
 		r.Found += fmt.Sprintf(", quietest core %d%%", int(busy))
 	}
-	if stopped = l.StopLate && newLate(s.Flows) > 0; stopped {
-		r.Advice += " The test stopped here."
-	}
 	switch others := newLate(s.Others); {
 	case r.Level == Bad:
 	case others > 0:
@@ -125,6 +122,10 @@ func (l Load) phase(ctx context.Context, p Phase) (r Result, stopped bool) {
 		r.Level, r.Advice = Unknown, "The load failed: "+loadErr.Error()
 	case r.Level == Good && p.full && (busyErr != nil || busy < 95):
 		r.Level, r.Advice = Unknown, "Could not confirm a full load on every core, so this phase proves nothing."
+	}
+	r.Advice = explain(r.Advice, s.Missing)
+	if stopped = stopped || l.StopLate && newLate(s.Flows) > 0; stopped {
+		r.Advice += " The test stopped here."
 	}
 	return r, stopped
 }

@@ -27,7 +27,7 @@ func follow(t *testing.T, change func(*dante.Adapter), ok func(dante.Snapshot) b
 	wg.Go(func() { n.Run(ctx) })
 	for {
 		s := n.Snapshot()
-		if s.Problem == nil && ok(s) {
+		if !s.ListenFailed && ok(s) {
 			return s
 		}
 		if ctx.Err() != nil {

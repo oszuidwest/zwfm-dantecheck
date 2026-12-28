@@ -1,7 +1,6 @@
 package check
 
 import (
-	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -90,7 +89,7 @@ func TestWatchSilence(t *testing.T) {
 	t.Parallel()
 	w, run := overnight()
 	s, gone := sending(0), sending(0)
-	gone.Problem = errors.New("adapter gone")
+	gone.ListenFailed, gone.Missing = true, "Adapter gone"
 	s.Devices = []dante.Device{{Name: "Mixer", Silent: true, Heard: watchFrom.Add(50 * time.Second)}}
 	gone.Devices = s.Devices
 	run(time.Minute, sending(0))

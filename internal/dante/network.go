@@ -54,9 +54,9 @@ type Network struct {
 
 type device struct {
 	addr             netip.Addr
-	heard            time.Time
-	interrupted      bool // something was gone for too long since the last Restart
-	sequence         sequence
+	heard            time.Time // last heartbeat
+	last             uint16    // its number
+	interrupted      bool      // something was gone for too long since the last Restart
 	received, missed int
 	flows            []flow    // by slot
 	setup            *setup    // nil until it is read
@@ -194,15 +194,14 @@ func (n *Network) receive(now time.Time, from netip.Addr, h *heartbeat) {
 		if len(n.devices) >= maxDevices && h.id != n.id {
 			return
 		}
-		d = &device{heard: now}
+		d = &device{}
 		n.devices[h.id] = d
 	}
-	missed, fresh := d.sequence.next(h.sequence, now)
+	missed, fresh := d.next(h.sequence, now)
 	if !fresh {
 		return
 	}
-	d.interrupted = d.interrupted || now.Sub(d.heard) >= Gone
-	d.addr, d.heard = from, now
+	d.addr = from
 	d.received++
 	d.missed += missed
 	if more := h.slots - len(d.flows); more > 0 {

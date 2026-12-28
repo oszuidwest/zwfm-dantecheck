@@ -2,7 +2,6 @@ package check
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -95,28 +94,33 @@ func TestLoadJudges(t *testing.T) {
 // After the first late packet or after a stop, the other phases do not run.
 func TestLoadStops(t *testing.T) {
 	t.Parallel()
+	const ms = time.Millisecond
 	cancelled, cancel := context.WithCancel(t.Context())
 	cancel()
-	gone := audio(time.Millisecond, 3) // listening fails after the late packet
-	gone.Problem, gone.Missing = errors.New("gone"), "Gone"
+	gone := audio(ms, 3) // listening fails after the late packet
+	gone.ListenFailed, gone.Missing, gone.Flows[0].Counted = true, "Gone", false
+	moved := dante.Snapshot{Others: gone.Flows} // the receiver chose another sender
 	for _, c := range []struct {
-		name   string
-		ctx    context.Context
-		stop   bool
-		s      dante.Snapshot
-		length time.Duration
-		want   int
-		advice string
+		name    string
+		ctx     context.Context
+		stop    bool
+		network fakeNetwork
+		length  time.Duration
+		phases  int
+		want    Level
+		advice  string
 	}{
-		{"late packet", t.Context(), true, gone, time.Hour, 1, "The test stopped here."},
-		{"late, but no packet reported", t.Context(), true, audio(10*time.Millisecond, 0), time.Millisecond, 2, "Audio may drop out."},
-		{"late packet, go on", t.Context(), false, gone, time.Millisecond, 2, "Audio may drop out. Gone."},
-		{"cancelled", cancelled, false, gone, time.Hour, 1, "Audio may drop out. Gone."},
+		{"late packet", t.Context(), true, fakeNetwork{gone}, time.Hour, 1, Bad, "Gone. The test stopped here."},
+		{"late packet, then moved", t.Context(), true, fakeNetwork{gone, gone, moved}, time.Hour, 1, Warning, "The test stopped here."},
+		{"late, but no packet reported", t.Context(), true, fakeNetwork{audio(10*ms, 0)}, ms, 2, Bad, "Audio may drop out."},
+		{"late packet, go on", t.Context(), false, fakeNetwork{gone}, ms, 2, Bad, "Audio may drop out. Gone."},
+		{"not complete, go on", t.Context(), true, fakeNetwork{{Missing: "Gone"}}, ms, 2, Unknown, "Gone."},
+		{"cancelled", cancelled, false, fakeNetwork{gone}, time.Hour, 1, Bad, "Audio may drop out. Gone."},
 	} {
 		var results []Result
-		l := Load{StopLate: c.stop, Network: &fakeNetwork{c.s}}
-		l.Run(c.ctx, []Phase{{Length: c.length}, {Length: c.length}}, func(r Result) { results = append(results, r) })
-		if len(results) != c.want || results[0].Level != Bad || !strings.HasSuffix(results[0].Advice, c.advice) {
+		l := Load{StopLate: c.stop, Network: &c.network}
+		l.Run(c.ctx, []Phase{{Length: c.length}, {Length: ms}}, func(r Result) { results = append(results, r) })
+		if len(results) != c.phases || results[0].Level != c.want || !strings.HasSuffix(results[0].Advice, c.advice) {
 			t.Errorf("%s: %+v", c.name, results)
 		}
 	}

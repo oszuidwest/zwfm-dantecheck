@@ -125,18 +125,22 @@ func TestJudge(t *testing.T) {
 		{"late now", flows(measured(ms, 9, 2), measured(ms, 0, 1)), "Latency", Bad, "2 flows. Up to 10% of the latency setting (1.0 ms), 3 new late packets reported"},
 		{"late earlier", flows(measured(ms, 7, 0)), "Latency", Warning, "0 new late"},
 		{"late earlier, something is missing", func(f *Facts) { f.Network.Value.Missing, f.Network.Value.Flows[0].Late = "Something", 7 }, "Latency", Warning, "0 new late"},
+		{"late earlier, old count", func(f *Facts) {
+			f.Network.Value.Flows, f.Network.Value.Missing = []dante.Flow{{Peak: ms, Limit: 10 * ms, Late: 7}}, "Old"
+		}, "Latency", Unknown, "0 new late"},
 		{"listening failed", func(f *Facts) {
-			f.Network.Value.Problem, f.Network.Value.Up = errors.New("gone"), false
+			f.Network.Value.ListenFailed, f.Network.Value.Up = true, false
 			f.Network.Value.Missing = "Gone"
 		}, "Latency", Unknown, "0 new late"},
-		{"listening failed, devices", func(f *Facts) { f.Network.Value.Problem = errors.New("gone") }, "Dante devices", Unknown, "Gone"},
+		{"listening failed, devices", func(f *Facts) { f.Network.Value.ListenFailed, f.Network.Value.Missing = true, "Gone" }, "Dante devices", Unknown, "Gone"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			f := healthy()
 			c.change(&f)
 			for _, r := range Judge(f) {
 				if r.Name == c.row {
-					if r.Level != c.want || !strings.Contains(r.Found, c.text) {
+					complete := f.Network.Value.Missing == "" || strings.Contains(r.Found+r.Advice, f.Network.Value.Missing)
+					if r.Level != c.want || !strings.Contains(r.Found, c.text) || !complete {
 						t.Errorf("%s %q, want %s with %q", r.Level, r.Found, c.want, c.text)
 					}
 					return

@@ -70,8 +70,8 @@ func (w *Watch) Add(now time.Time, s dante.Snapshot) bool {
 	gap := ""
 	if step := now.Sub(w.last); step > maxGap {
 		gap = "No measurements: this PC was asleep or too busy, or its clock changed"
-	} else if s.Problem != nil {
-		gap = Sentence(s.Problem.Error())
+	} else if s.ListenFailed {
+		gap = s.Missing
 	}
 	if gap != "" {
 		w.missed += now.Sub(w.last)

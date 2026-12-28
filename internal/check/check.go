@@ -408,8 +408,8 @@ func judgeDevices(s dante.Snapshot) (Level, string, string) {
 			"All Dante devices must be in the same subnet. Let every device obtain its IP address automatically."
 	case worst.Received < 90:
 		return Warning, found, "Messages from " + worst.Name + " seem to get lost. Check the cable and the switch."
-	case s.Problem != nil:
-		return Unknown, Sentence(s.Problem.Error()), ""
+	case s.ListenFailed:
+		return Unknown, s.Missing, ""
 	case len(s.Devices) == 0 && len(s.FewMessages) == 0:
 		return Unknown, "No other Dante devices heard", "If other devices are on, check the cable and whether the switch passes multicast."
 	case len(s.FewMessages) > 0:
@@ -457,19 +457,27 @@ func judgeFlows(s dante.Snapshot) (level Level, found, advice string) {
 	found += ", " + count(int(late), "new late packet", "new late packets") + " reported"
 	switch level = Timing(late, worst.Used()); level {
 	case Bad:
-		advice = "Late packets were reported or latency reached the limit. Audio may drop out. "
+		advice = "Late packets were reported or latency reached the limit. Audio may drop out."
 	case Warning:
-		advice = "At most half of the latency setting is left as headroom. "
+		advice = "At most half of the latency setting is left as headroom."
 	}
 	if s.Missing != "" {
-		level, advice = max(level, Unknown), advice+s.Missing+"."
+		level = max(level, Unknown)
 	}
-	return level, found, strings.TrimSpace(advice)
+	return level, found, advice
+}
+
+// explain adds what is missing to the advice.
+func explain(advice, missing string) string {
+	if missing == "" {
+		return advice
+	}
+	return strings.TrimSpace(advice + " " + missing + ".")
 }
 
 func judgeLatency(s dante.Snapshot) (Level, string, string) {
 	switch {
-	case s.Problem == nil && !s.Heard.IsZero() && !s.Up:
+	case !s.ListenFailed && !s.Heard.IsZero() && !s.Up:
 		return Bad, s.Missing, "Restart the service dvs.manager if needed."
 	case len(s.Flows) == 0:
 		return Unknown, s.Missing, ""
@@ -484,7 +492,7 @@ func judgeLatency(s dante.Snapshot) (Level, string, string) {
 	if level < Warning && earlier > 0 {
 		level, advice = Warning, "The counters show "+count(int(earlier), "late packet", "late packets")+". Click Start watch, or use --duration 5h, to see if the number rises."
 	}
-	return level, count(len(s.Flows), "flow", "flows") + ". " + found, advice
+	return level, count(len(s.Flows), "flow", "flows") + ". " + found, explain(advice, s.Missing)
 }
 
 // Milliseconds writes a short time, such as "2.1 ms".

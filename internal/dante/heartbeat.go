@@ -73,26 +73,21 @@ func (h *heartbeat) add(kind int, r *reader) {
 	}
 }
 
-// sequence follows the message counter of one device.
-type sequence struct {
-	last uint16
-	at   time.Time // zero before the first message
-}
-
-// next returns how many messages were lost before this one. fresh is false for a message that
+// next processes the number of a message. It returns how many messages were lost before this one. fresh is false for a message that
 // was already seen or arrives too late.
-func (s *sequence) next(number uint16, now time.Time) (missed int, fresh bool) {
+func (d *device) next(number uint16, now time.Time) (missed int, fresh bool) {
 	const (
 		perSecond = 10 // devices send 2 to 4 messages per second
 		margin    = 20
 		window    = 64
 	)
-	elapsed, first := now.Sub(s.at), s.at.IsZero()
-	ahead, behind := int(number-s.last), int(s.last-number)
+	elapsed, first := now.Sub(d.heard), d.heard.IsZero()
+	ahead, behind := int(number-d.last), int(d.last-number)
 	if !first && (ahead == 0 || behind < window && elapsed < 5*time.Second) {
 		return 0, false
 	}
-	s.last, s.at = number, now
+	d.interrupted = d.interrupted || !first && elapsed >= Gone
+	d.last, d.heard = number, now
 	if first || ahead > margin+int(elapsed.Seconds()*perSecond) {
 		return 0, true // the device started counting again
 	}

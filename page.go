@@ -35,8 +35,7 @@ type page struct {
 	host     string // what the browser calls us
 
 	mu      sync.Mutex
-	stop    context.CancelFunc // nil if nothing runs
-	done    chan struct{}      // closed when the check is done
+	stop    func() // stops the check and waits until it is done; nil if nothing runs
 	latest  examination
 	problem string
 }
@@ -120,11 +119,10 @@ func (p *page) start(name string, o options) error {
 		return nil
 	}
 	ctx, stop := context.WithCancel(p.ctx)
-	p.stop, p.problem = stop, ""
+	done := make(chan struct{})
+	p.stop, p.problem = func() { stop(); <-done }, ""
 	e := begin(o)
 	p.latest = e
-	done := make(chan struct{})
-	p.done = done
 	go func() {
 		defer close(done)
 		err := examine(ctx, o, e, func(e examination) {
@@ -144,11 +142,10 @@ func (p *page) start(name string, o options) error {
 // halt stops the check and waits until it is done.
 func (p *page) halt() {
 	p.mu.Lock()
-	stop, done := p.stop, p.done
+	stop := p.stop
 	p.mu.Unlock()
 	if stop != nil {
 		stop()
-		<-done
 	}
 }
 
