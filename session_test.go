@@ -104,9 +104,6 @@ func TestSessionWatches(t *testing.T) {
 	s.halt()
 	v := s.view()
 	contains(t, text(v), " | Events | Measured for")
-	if v.Banner.Title == "Stopped" {
-		t.Error("a watch should end with a normal verdict")
-	}
 	files, err := filepath.Glob(filepath.Join(o.reports, "*"))
 	if err != nil || len(files) != 1 {
 		t.Fatalf("%q, %v", files, err)
@@ -281,6 +278,7 @@ func TestBanner(t *testing.T) {
 		{examination{Done: true, Stopped: true, Results: []check.Result{good}}, check.Unknown, "Stopped: These are the results so far. No problems found"},
 		{examination{Done: true, Stopped: true, Results: []check.Result{good, result("Driver", check.Unknown)}}, check.Unknown, "Stopped: These are the results so far. Unknown: 1."},
 		{examination{Done: true, Stopped: true, Results: []check.Result{good, slow}}, check.Warning, "Warnings found: These are the results so far. Look at"},
+		{examination{Done: true, Stopped: true, Watch: true, Results: []check.Result{good}}, check.Good, "All checks OK: No problems found."},
 		{examination{Done: true, Stopped: true, Watch: true, Results: []check.Result{result("Events", check.Warning), good}}, check.Warning, "Warnings found: Look at: Events."},
 		{examination{Listened: true}, check.Unknown, "Listening to the Dante network"},
 		{examination{Listened: true, Planned: []check.Phase{{Name: "Idle"}}}, check.Unknown, "Stress test running: Phase 1 of 1."},

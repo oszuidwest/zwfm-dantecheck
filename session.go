@@ -150,11 +150,7 @@ func rowsOf(e examination) []row {
 	for _, r := range e.Results {
 		byLevel[r.Level] = append(byLevel[r.Level], rowOf(r, e.Listened))
 	}
-	return slices.Concat(byLevel[check.Bad], byLevel[check.Warning], byLevel[check.Unknown], stressRows(e), byLevel[check.Good])
-}
-
-func stressRows(e examination) []row {
-	var rows []row
+	var phases []row
 	for i, phase := range e.Planned {
 		var shown row
 		switch {
@@ -168,9 +164,9 @@ func stressRows(e examination) []row {
 			shown = row{Verdict: "Queued", Name: phase.Name}
 		}
 		shown.Name = "Stress test: " + shown.Name
-		rows = append(rows, shown)
+		phases = append(phases, shown)
 	}
-	return rows
+	return slices.Concat(byLevel[check.Bad], byLevel[check.Warning], byLevel[check.Unknown], phases, byLevel[check.Good])
 }
 
 func rowOf(r check.Result, listened bool) row {
@@ -280,7 +276,7 @@ func verdictOf(e examination) banner {
 	case b.Level == check.Unknown:
 		b.Title, b.Text = "Some results are unknown", fmt.Sprintf("Unknown: %d. The rest is OK.", len(names[check.Unknown]))
 	}
-	if e.Stopped && !e.Watch { // a watch always ends this way
+	if e.Stopped && !e.Watch { // a watch usually ends this way
 		b.Text = "These are the results so far. " + b.Text
 		if b.Level < check.Warning {
 			b.Level, b.Title = check.Unknown, "Stopped"
