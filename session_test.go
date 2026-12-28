@@ -234,9 +234,10 @@ func TestRows(t *testing.T) {
 		Results: []check.Result{
 			{Name: "Good", Level: check.Good}, {Name: "Odd"}, {Name: "Slow", Level: check.Warning},
 			{Name: "Bad", Level: check.Bad, Found: "found", Advice: "advice", About: "about", Flows: []dante.Flow{
-				{Sender: "A", Receiver: "B", Number: 1, Counted: true, Peak: 2900 * time.Microsecond, Limit: 10 * ms},
+				{Sender: "A", Receiver: "B", Number: 1, Counted: true, Peak: 2900 * time.Microsecond, Limit: 10 * ms, Late: 7}, // late before this check
 				{Sender: "A", Receiver: "B", Number: 2, Peak: 12 * ms, Limit: 10 * ms},
-				{Sender: "C", Receiver: "A", Peak: ms}, // setting not known yet
+				{Sender: "C", Receiver: "A", Number: 1, Peak: ms, Limit: 10 * ms, Late: 1, NewLate: 1},
+				{Sender: "C", Receiver: "A", Number: 2, Peak: ms}, // setting not known yet
 			}},
 		},
 		Planned: []check.Phase{{Name: "One"}, {Name: "Two", Length: time.Second}, {Name: "Three"}},
@@ -251,7 +252,8 @@ func TestRows(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Errorf("%q, want %q", got, want)
 	}
-	if want := "Bad: found\nadvice\nOK: A to B, flow 1, 2.9 ms of 10.0 ms\nProblem: A to B, flow 2, 12.0 ms of 10.0 ms\n\nabout"; rows[0].Detail != want {
+	if want := "Bad: found\nadvice\nOK: A to B, flow 1, 2.9 ms of 10.0 ms\nProblem: A to B, flow 2, 12.0 ms of 10.0 ms\n" +
+		"Problem: C to A, flow 1, 1.0 ms of 10.0 ms\n\nabout"; rows[0].Detail != want {
 		t.Errorf("%q, want %q", rows[0].Detail, want)
 	}
 	e.Done = true
