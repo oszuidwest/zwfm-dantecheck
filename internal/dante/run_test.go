@@ -46,7 +46,7 @@ func TestRun(t *testing.T) {
 				known++
 			}
 		}
-		return s.Up && s.Complete && known == 3 && len(s.Others) == 1 && len(s.FewMessages) == 0
+		return s.Up && s.Complete && known == 3 && len(s.Others) == 1 && s.Others[0].NewLate > 0 && len(s.FewMessages) == 0
 	})
 	want := map[string]time.Duration{"STUDIO-PC to MIXER, flow 2": 10, "MIXER to STUDIO-PC, flow 1": 4, "PLAYER to STUDIO-PC, flow 2": 4}
 	for _, f := range s.Flows {
@@ -54,7 +54,7 @@ func TestRun(t *testing.T) {
 			t.Errorf("%+v", f)
 		}
 	}
-	if o := s.Others[0]; o.Name() != "PLAYER to MIXER, flow 1" || o.Late != 120 {
+	if o := s.Others[0]; o.Name() != "PLAYER to MIXER, flow 1" || o.Late <= 120+o.NewLate {
 		t.Errorf("%+v", o)
 	}
 	if len(s.Devices) != 2 || s.Devices[0].Name != "MIXER" || s.Devices[1].Name != "PLAYER" {

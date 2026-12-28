@@ -27,7 +27,7 @@ func TestReport(t *testing.T) {
 		t.Fatal(err)
 	}
 	text := out.String()
-	contains(t, text, "Driver", "Dante devices", "Latency", "of the latency setting", "Stress test", "Quiet", "\nResult: ")
+	contains(t, text, "Measured for", "Driver", "Dante devices", "Latency", "of the latency setting", "Stress test", "Quiet", "\nResult: ")
 	if strings.Contains(text, "No recent Dante") {
 		t.Errorf("the simulated PC was not heard\n%s", text)
 	}

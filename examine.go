@@ -86,13 +86,13 @@ func examine(ctx context.Context, o options, e examination, show func(examinatio
 		}
 		facts.Network = check.From(s, problem)
 		e.Results, e.Events, e.Flows = check.Judge(facts), log.Events(), log.Flows()
-		if o.watch {
+		if o.watch || len(e.Events) > 0 { // the verdict counts what happened, also if it is over
 			e.Results = slices.Insert(e.Results, 0, log.Result())
-			if due {
-				saved, e.Unsaved = now, ""
-				if err := save(e); err != nil {
-					e.Unsaved = err.Error()
-				}
+		}
+		if o.watch && due {
+			saved, e.Unsaved = now, ""
+			if err := save(e); err != nil {
+				e.Unsaved = err.Error()
 			}
 		}
 		show(e)

@@ -144,7 +144,7 @@ func TestPageWatches(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	contains(t, string(saved), "adapter "+o.adapter.Name, "Events:\n  none", "MIXER to STUDIO-PC, flow", "peak latency")
+	contains(t, string(saved), "adapter "+o.adapter.Name, "Events:\n", "Other flow, ", " to MIXER, flow 1: ", "MIXER to STUDIO-PC, flow", "peak latency")
 }
 
 // A link that someone prepared must not make the report land somewhere else.

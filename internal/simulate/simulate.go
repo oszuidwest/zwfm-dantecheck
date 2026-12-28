@@ -31,6 +31,7 @@ type device struct {
 
 type flow struct {
 	samples, late uint32
+	rise          uint32 // new late packets per heartbeat
 	limit         time.Duration
 	channels      []int
 }
@@ -41,13 +42,13 @@ func devices() []*device {
 		{
 			name: "MIXER", id: [8]byte{2, 0, 0, 0xff, 0xfe, 0, 0, 1}, version: "2.8.9", slots: 32,
 			senders: slices.Concat([]string{"PLAYER", "PLAYER", "STUDIO-PC", "STUDIO-PC"}, make([]string, 16)),
-			flows:   []flow{{90, 120, 10 * ms, []int{1, 2}}, {82, 12, 10 * ms, []int{3, 4}}},
+			flows:   []flow{{90, 120, 1, 10 * ms, []int{1, 2}}, {82, 12, 0, 10 * ms, []int{3, 4}}},
 		},
 		{name: "PLAYER", id: [8]byte{2, 0, 0, 0xff, 0xfe, 0, 0, 2}, version: "2.8.15", slots: 16, senders: make([]string, 2)},
 		{
 			name: "STUDIO-PC", id: [8]byte{2, 0, 0, 0xff, 0xfe, 0, 0, 3}, version: "2.8.15", slots: 16,
 			senders: []string{"MIXER", "PLAYER"},
-			flows:   []flow{{34, 7, 4 * ms, []int{1}}, {82, 0, 4 * ms, []int{2}}},
+			flows:   []flow{{34, 7, 0, 4 * ms, []int{1}}, {82, 0, 0, 4 * ms, []int{2}}},
 		},
 	}
 }
@@ -162,7 +163,7 @@ func (d *device) heartbeat(number int) []byte {
 	put16(latency, 22, 48000)
 	for i, f := range d.flows {
 		binary.BigEndian.PutUint32(latency[24+4*i:], f.samples)
-		binary.BigEndian.PutUint32(late[20+4*i:], f.late)
+		binary.BigEndian.PutUint32(late[20+4*i:], f.late+f.rise*uint32(number))
 	}
 	b := make([]byte, 32)
 	copy(b[8:], d.id[:])
