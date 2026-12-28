@@ -23,7 +23,7 @@ try {
 
     # A watch must leave a report.
     Invoke-WebRequest "$url/start" -Method Post -Body @{ adapter = $adapter; watch = 'yes' } | Out-Null
-    $report = Wait-For 'report' { Get-Content "$env:ProgramData\dantecheck\watch-*.txt" -Raw -ErrorAction SilentlyContinue }
+    $report = Wait-For 'report' { Get-Content "$env:ProgramData\dantecheck\watch-*.txt" -ErrorAction SilentlyContinue | Out-String }
     if ($report -notmatch 'Events:') { throw "no report of the watch: $report" }
     Write-Output $report
 
