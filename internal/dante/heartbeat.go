@@ -57,7 +57,7 @@ func (h *heartbeat) add(kind int, r *reader) {
 	if kind == recordLatency {
 		rate = time.Duration(r.u32(start + 8)) // samples per second
 	}
-	r.bytes(values, 4*count)
+	r.bytes(values, 4*min(count, maxCount)) // never more memory than a real message needs
 	if r.bad || values < start || rate == 0 || first+count > maxCount {
 		return
 	}
