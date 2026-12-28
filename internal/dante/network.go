@@ -143,7 +143,7 @@ func (n *Network) listen(ctx context.Context) error {
 	defer func() { _ = conn.Close() }()
 	defer context.AfterFunc(ctx, func() { _ = conn.Close() })()
 	if err := ipv4.NewPacketConn(conn).JoinGroup(&adapter.Interface, net.UDPAddrFromAddrPort(group)); err != nil {
-		return fmt.Errorf("join %s: %w", group.Addr(), err)
+		return fmt.Errorf("cannot join multicast group %s: %w", group.Addr(), err)
 	}
 	_ = conn.SetReadBuffer(1 << 20)
 	n.mu.Lock()

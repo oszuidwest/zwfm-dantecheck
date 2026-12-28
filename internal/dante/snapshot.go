@@ -10,7 +10,7 @@ import (
 )
 
 // UnknownSender is the sender of a flow whose receiver could not be read.
-const UnknownSender = "unknown"
+const UnknownSender = "unknown sender"
 
 // Flow is an audio flow, as measured by its receiver.
 type Flow struct {
@@ -115,13 +115,13 @@ func (n *Network) snapshot(now time.Time) Snapshot {
 func (n *Network) missing(s Snapshot, hidden bool) string {
 	switch {
 	case s.ListenFailed:
-		return "Cannot listen: " + n.problem.Error()
+		return "Listening failed: " + strings.TrimSuffix(n.problem.Error(), ".")
 	case s.Heard.IsZero():
-		return "No Dante status messages heard from this PC"
+		return "No status messages from Dante on this PC"
 	case !s.Up:
-		return "No recent Dante status messages heard from this PC"
+		return "No recent status messages from Dante on this PC"
 	case len(s.Flows) == 0:
-		return "No audio flows detected for this PC"
+		return "No flows found to or from this PC"
 	case n.devices[n.id].interrupted:
 		return "The measurement of this PC was interrupted"
 	case hidden:
@@ -134,7 +134,7 @@ func (n *Network) missing(s Snapshot, hidden bool) string {
 		case f.Peak == 0:
 			return "No latency measured for " + f.Name()
 		case f.Limit == 0:
-			return "The latency setting could not be read for " + f.Name()
+			return "The latency setting is unknown for " + f.Name()
 		}
 	}
 	return ""

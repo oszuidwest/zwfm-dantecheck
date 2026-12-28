@@ -237,7 +237,7 @@ func (p *page) view(all []dante.Adapter, now time.Time) pageView {
 		}
 	}
 	slices.SortStableFunc(todo, func(a, b row) int { return cmp.Compare(b.Level, a.Level) })
-	v.Groups = []rowGroup{{Rows: todo}, {Name: "Stress test", Rows: stressRows(e)}, {Name: "Checks OK", Rows: fine, Fold: true}}
+	v.Groups = []rowGroup{{Rows: todo}, {Name: "Stress test results", Rows: stressRows(e)}, {Name: "Checks OK", Rows: fine, Fold: true}}
 	return v
 }
 
@@ -275,11 +275,11 @@ func rowOf(r check.Result) row {
 func bannerOf(e examination, problem string, now time.Time) banner {
 	switch {
 	case problem != "":
-		return banner{Class: "critical", Title: "The check failed", Text: check.Sentence(problem) + "."}
+		return banner{Class: "critical", Title: "Error", Text: check.Sentence(strings.TrimSuffix(problem, ".")) + "."}
 	case e.Adapter == "":
-		return banner{Title: "Choose the network adapter used for Dante", Text: "Click Run check to start. Nothing on this PC or the Dante network is changed."}
+		return banner{Title: "Choose the network adapter used for Dante", Text: "Then click Run check."}
 	case !e.Done && e.Watch:
-		b := banner{Title: "Watching the Dante network", Text: "Since " + check.Clock(e.Started) + ". Click Stop when you have seen enough."}
+		b := banner{Title: "Watch running", Text: "Started " + check.Clock(e.Started) + ". Click Stop to end the watch."}
 		if i := slices.IndexFunc(e.Results, func(r check.Result) bool { return r.Flows != nil }); i >= 0 {
 			b.Text += " " + e.Results[i].Found + "."
 			if e.Results[i].Level == check.Bad {
@@ -289,7 +289,7 @@ func bannerOf(e examination, problem string, now time.Time) banner {
 		return b
 	case !e.Done && !e.Listened:
 		length, left := e.Until.Sub(e.Started), max(0, e.Until.Sub(now)).Round(time.Second)
-		return banner{Title: "Listening to the Dante network", Text: check.Duration(left) + " left. The list updates by itself.",
+		return banner{Title: "Listening to the Dante network", Text: check.Duration(left) + " left.",
 			Now: int((length - left) / time.Second), Max: int(length / time.Second)}
 	case !e.Done:
 		return banner{Title: "Stress test running", Text: fmt.Sprintf("Phase %d of %d. Click Stop to end the test.", min(len(e.Tested)+1, len(e.Planned)), len(e.Planned)),
@@ -310,19 +310,19 @@ func verdictOf(e examination) banner {
 	}
 	toFix := slices.Concat(causes[check.Bad], causes[check.Warning])
 	first := "Fix first: " + strings.Join(toFix, ", ") + "."
-	b := banner{Class: "ok", Title: "All checks passed", Text: "No problems found for Dante on this PC."}
+	b := banner{Class: "ok", Title: "All checks OK", Text: "No problems found."}
 	worst := check.Worst(all)
 	switch {
 	case late && len(toFix) > 0:
 		b.Class, b.Title, b.Text = "critical", "Latency too high", first+" Then test again."
 	case late:
-		b.Class, b.Title, b.Text = "critical", "Latency too high", "No other check shows a cause. A watch lists the times. Compare them with Event Viewer (eventvwr.msc)."
+		b.Class, b.Title, b.Text = "critical", "Latency too high", "No other check shows a cause. Compare the times in a watch report with Event Viewer (eventvwr.msc)."
 	case worst == check.Bad:
 		b.Class, b.Title, b.Text = "critical", "Problems found", first
 	case worst == check.Warning:
 		b.Class, b.Title, b.Text = "warning", "Warnings found", "Look at: "+strings.Join(names[check.Warning], ", ")+"."
 	case worst == check.Unknown:
-		b.Class, b.Title, b.Text = "", "Some checks could not be completed", fmt.Sprintf("Unknown: %d. The rest is OK.", len(names[check.Unknown]))
+		b.Class, b.Title, b.Text = "", "Some results are unknown", fmt.Sprintf("Unknown: %d. The rest is OK.", len(names[check.Unknown]))
 	}
 	if e.Stopped && !e.Watch { // a watch always ends this way
 		b.Text = "These are the results so far. " + b.Text

@@ -145,7 +145,7 @@ func save(e examination) error {
 
 func stress(ctx context.Context, network *dante.Network, o options, e *examination, show func(examination)) (err error) {
 	if s := network.Snapshot(); !s.Up || len(s.Flows) == 0 {
-		return errors.New("cannot run the stress test: " + s.Missing)
+		return errors.New("cannot start the stress test. " + s.Missing)
 	}
 	dir, err := os.MkdirTemp("", "dantecheck-")
 	if err != nil {

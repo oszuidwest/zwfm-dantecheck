@@ -76,9 +76,9 @@ func TestMissing(t *testing.T) {
 			n.receive(start, mixerAddr, &heartbeat{id: mixerID, sequence: 2, slots: 2})
 			n.hear(start, mixerID, 3, ms, 0)
 		}, "", 2},
-		{"listening", func(n *Network) { n.problem = errors.New("adapter gone") }, "Cannot listen: adapter gone", 2},
-		{"Dante", func(n *Network) { delete(n.devices, pcID) }, "No Dante status messages", 1},
-		{"messages from this PC", func(n *Network) { n.devices[pcID].heard = start.Add(-Gone) }, "No recent Dante", 2},
+		{"listening", func(n *Network) { n.problem = errors.New("adapter gone") }, "Listening failed: adapter gone", 2},
+		{"Dante", func(n *Network) { delete(n.devices, pcID) }, "No status messages from Dante", 1},
+		{"messages from this PC", func(n *Network) { n.devices[pcID].heard = start.Add(-Gone) }, "No recent status messages", 2},
 		{"this PC, for a while", func(n *Network) { n.devices[pcID].interrupted = true }, "interrupted", 2},
 		{"messages from the receiver", func(n *Network) { n.devices[mixerID].heard = start.Add(-Gone) }, "count of late packets for pc to MIXER", 2},
 		{"receiver, for a while", func(n *Network) { n.devices[mixerID].interrupted = true }, "count of late packets for pc to MIXER", 2},
@@ -86,7 +86,7 @@ func TestMissing(t *testing.T) {
 		{"counter", func(n *Network) { n.devices[mixerID].flows[0].lateAt = start.Add(-20 * time.Second) }, "count of late packets for pc to MIXER", 2},
 		{"latency", func(n *Network) { n.devices[mixerID].flows[0].peak = 0 }, "No latency measured for pc to MIXER", 2},
 		{"latency, but it was late", func(n *Network) { n.devices[pcID].flows = []flow{{newLate: 3, lateAt: start}} }, "No latency measured for MIXER to PC", 2},
-		{"latency setting", func(n *Network) { n.devices[mixerID].setup.flows = []rxFlow{{1, 0, []int{1}}} }, "latency setting could not be read for pc to MIXER", 2},
+		{"latency setting", func(n *Network) { n.devices[mixerID].setup.flows = []rxFlow{{1, 0, []int{1}}} }, "latency setting is unknown for pc to MIXER", 2},
 		{"name of this PC", func(n *Network) { delete(n.announced, "pc") }, "Some flows", 1},
 		{"subscriptions", func(n *Network) { n.devices[mixerID].setup = nil }, "Some flows", 1},
 		{"flow of a subscription", func(n *Network) { n.devices[mixerID].setup.flows = nil }, "Some flows", 1},
@@ -95,7 +95,7 @@ func TestMissing(t *testing.T) {
 			n.Restart()
 			n.hear(start, pcID, 2, ms, 0)
 		}, "Some flows", 1},
-		{"audio", func(n *Network) { n.devices[pcID].flows, n.devices[mixerID].flows = nil, nil }, "No audio flows", 0},
+		{"audio", func(n *Network) { n.devices[pcID].flows, n.devices[mixerID].flows = nil, nil }, "No flows found", 0},
 		{"subscription to this PC", func(n *Network) { n.devices[mixerID].setup = &setup{senders: []string{"PLAYER"}} }, "", 1},
 	} {
 		n := testNetwork()

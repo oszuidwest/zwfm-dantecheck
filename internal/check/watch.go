@@ -35,10 +35,10 @@ func (e Event) String() string {
 		text += ", latency up to " + Milliseconds(e.Peak)
 	}
 	if lasted := e.End.Sub(e.Time); lasted >= time.Second {
-		text += ", over " + Duration(lasted)
+		text += ", duration " + Duration(lasted)
 	}
 	if e.Previous > 0 {
-		text += ", " + Duration(e.Previous) + " after the previous one started"
+		text += ", " + Duration(e.Previous) + " after the previous such event started"
 	}
 	return text
 }
@@ -69,7 +69,7 @@ func (w *Watch) Add(now time.Time, s dante.Snapshot) bool {
 	now, before := now.Round(0), w.total
 	gap := ""
 	if step := now.Sub(w.last); step > maxGap {
-		gap = "No measurements: this PC was asleep or too busy, or its clock changed"
+		gap = "No measurements (sleep, high load or a clock change)"
 	} else if s.ListenFailed {
 		gap = s.Missing
 	}
@@ -87,7 +87,7 @@ func (w *Watch) Add(now time.Time, s dante.Snapshot) bool {
 	}
 	// After a gap every device is silent for a moment: its messages are still on their way.
 	if now.Sub(w.resumed) >= dante.Gone {
-		w.addSilence("This PC", !s.Up && !s.Heard.IsZero(), s.Heard)
+		w.addSilence("Dante on this PC", !s.Up && !s.Heard.IsZero(), s.Heard)
 		for _, d := range s.Devices {
 			w.addSilence(d.Name, d.Silent, d.Heard)
 		}
@@ -107,7 +107,7 @@ func (w *Watch) addSilence(name string, silent bool, since time.Time) {
 		since = w.resumed // before that we could not have heard it
 	}
 	if silent {
-		w.add(Event{Time: since.Round(0), End: w.last, Level: Warning, Text: name + " sent no Dante status messages"})
+		w.add(Event{Time: since.Round(0), End: w.last, Level: Warning, Text: "No status messages from " + name})
 	}
 }
 
@@ -139,7 +139,7 @@ func (w *Watch) Events() []Event {
 // Result sums up the watch.
 func (w *Watch) Result() Result {
 	r := Result{Name: "Events", Level: w.worst, Symptom: true,
-		About: "What happened while dantecheck kept listening. A cause often shows in the times: compare them with Event Viewer (eventvwr.msc)."}
+		About: "Late packets, 10 seconds or more without status messages, and gaps in the measurement. \"Other flow\" means no known link to this PC at that time. To find a cause, compare the times with Event Viewer (eventvwr.msc)."}
 	total := w.last.Sub(w.start)
 	r.Found = "Measured for " + Duration(total-w.missed)
 	if w.missed >= time.Second {
@@ -147,7 +147,7 @@ func (w *Watch) Result() Result {
 	}
 	r.Found += ", " + count(w.total, "event", "events")
 	if w.total > maxEvents {
-		r.Found += fmt.Sprintf(" (the last %d are listed)", maxEvents)
+		r.Found += fmt.Sprintf(" (only the last %d are kept)", maxEvents)
 	}
 	if w.now.Missing != "" {
 		r.Level, r.Advice = max(r.Level, Unknown), w.now.Missing+"."
@@ -166,7 +166,7 @@ func WriteWatch(out io.Writer, events []Event, s dante.Snapshot) {
 	if len(events) == 0 {
 		fmt.Fprintln(out, "  none")
 	}
-	fmt.Fprintln(out, "\nAudio flows:")
+	fmt.Fprintln(out, "\nFlows:")
 	for _, f := range flows {
 		text := f.Name() + ": "
 		if f.Peak > 0 {

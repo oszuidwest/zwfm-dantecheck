@@ -40,7 +40,7 @@ func TestLoadRunsEveryPhase(t *testing.T) {
 	}
 	Load{Dir: dir, Network: &fakeNetwork{audio(0, 9), audio(time.Millisecond, 0)}}.Run(t.Context(), phases, func(r Result) {
 		busy := 0 // this test may have to share the processor, and only Windows tells how busy it was
-		_, core, _ := strings.Cut(r.Found, "quietest core ")
+		_, core, _ := strings.Cut(r.Found, "lowest core load ")
 		_, _ = fmt.Sscanf(core, "%d%%", &busy)
 		if (r.Level == Good) != (!phases[done].full || busy >= 95) {
 			t.Errorf("%+v", r)
@@ -84,30 +84,30 @@ func TestLoadJudges(t *testing.T) {
 		want    Level
 		text    string
 	}{
-		{"cancelled halfway", halfway, long, good, false, 1, Unknown, "Cancelled"},
-		{"little headroom", t.Context(), short, fakeNetwork{tight}, true, 2, Warning, "Up to 50% of the latency setting (5.0 ms), 0 new late"},
-		{"late on other flows", t.Context(), short, fakeNetwork{others}, true, 2, Warning, "3 new late packets on flows not known to be from or to this PC. Gone."},
-		{"late on other flows only", t.Context(), short, alsoOthers(good[0]), true, 2, Warning, "At the same time, receivers reported 3 new late packets"},
-		{"late here and on other flows", t.Context(), short, alsoOthers(late[0]), false, 2, Bad, "Audio may drop out. At the same time, receivers reported 3"},
+		{"cancelled halfway", halfway, long, good, false, 1, Unknown, "Stopped during this phase"},
+		{"little headroom", t.Context(), short, fakeNetwork{tight}, true, 2, Warning, "Peak latency up to 50% of the latency setting (5.0 ms), 0 new late"},
+		{"late on other flows", t.Context(), short, fakeNetwork{others}, true, 2, Warning, "3 new late packets on other flows, with no known link to this PC. Gone."},
+		{"late on other flows only", t.Context(), short, alsoOthers(good[0]), true, 2, Warning, "3 new late packets on other flows, with no known link to this PC."},
+		{"late here and on other flows", t.Context(), short, alsoOthers(late[0]), false, 2, Bad, "Audio may drop out. 3 new late packets on other flows"},
 		{"load fails", t.Context(), onDisk, good, true, 2, Unknown, "The load failed: open "},
 		{"load fails, but late", t.Context(), onDisk, late, false, 2, Bad, "Audio may drop out. The load failed"},
-		{"no load on a core, but late", t.Context(), Phase{full: true}, late, false, 2, Bad, "Late packets"},
-		{"no load on a core", t.Context(), Phase{full: true}, good, true, 2, Unknown, "proves nothing"},
+		{"no load on a core, but late", t.Context(), Phase{full: true}, late, false, 2, Bad, "Audio may drop out"},
+		{"no load on a core", t.Context(), Phase{full: true}, good, true, 2, Unknown, "does not count"},
 		{"not complete", t.Context(), short, fakeNetwork{partly}, true, 2, Unknown, "Gone."},
 		{"cannot listen, so no load", t.Context(), long, fakeNetwork{gone}, true, 2, Unknown, "Gone"},
-		{"cancelled", cancelled, long, good, false, 1, Unknown, "Cancelled"},
-		{"cancelled, but little headroom", cancelled, long, fakeNetwork{tight}, false, 1, Warning, "headroom"},
-		{"cancelled, but late", cancelled, long, late, false, 1, Bad, "Late packets"},
-		{"late", t.Context(), long, fakeNetwork{good[0], good[0], gone}, true, 1, Bad, "Audio may drop out. Gone. The test stopped here."},
-		{"late, still listening", t.Context(), long, late, true, 1, Bad, "Audio may drop out. The test stopped here."},
+		{"cancelled", cancelled, long, good, false, 1, Unknown, "Stopped during this phase"},
+		{"cancelled, but little headroom", cancelled, long, fakeNetwork{tight}, false, 1, Warning, "Keep the peak latency below 50%"},
+		{"cancelled, but late", cancelled, long, late, false, 1, Bad, "Audio may drop out"},
+		{"late", t.Context(), long, fakeNetwork{good[0], good[0], gone}, true, 1, Bad, "Audio may drop out. Gone. The stress test stopped here."},
+		{"late, still listening", t.Context(), long, late, true, 1, Bad, "Audio may drop out. The stress test stopped here."},
 		{"late, go on", t.Context(), short, fakeNetwork{good[0], good[0], gone}, false, 2, Bad, "Audio may drop out. Gone."},
-		{"late, then another sender", t.Context(), long, fakeNetwork{good[0], good[0], gone, others}, true, 1, Warning, "The test stopped here."},
+		{"late, then another sender", t.Context(), long, fakeNetwork{good[0], good[0], gone, others}, true, 1, Warning, "The stress test stopped here."},
 		{"late, but no packet reported", t.Context(), short, fakeNetwork{audio(10*ms, 0)}, true, 2, Bad, "Audio may drop out."},
 	} {
 		var results []Result
 		l := Load{Dir: filepath.Join(t.TempDir(), "missing"), StopLate: c.stop, Network: &c.network}
 		l.Run(c.ctx, []Phase{c.phase, short}, func(r Result) { results = append(results, r) })
-		stopped := strings.Contains(results[0].Advice, "The test stopped here.")
+		stopped := strings.Contains(results[0].Advice, "The stress test stopped here.")
 		if stopped != (c.stop && c.phases == 1) || len(results) != c.phases || results[0].Level != c.want || !strings.Contains(results[0].Found+" "+results[0].Advice, c.text) {
 			t.Errorf("%s: %+v", c.name, results)
 		}

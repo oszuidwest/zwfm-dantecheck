@@ -44,7 +44,7 @@ func Phases() []Phase {
 		{Name: "Memory", Length: short, threads: 1, memory: 32 << 20, full: true},
 		{Name: "Disk and bursts", Length: short, threads: 2, on: 300 * ms, off: 700 * ms, writers: 4},
 		{Name: "Starting programs", Length: short, threads: 1, programs: true},
-		{Name: "All cores, 90 s", Length: 90 * time.Second, threads: 1, full: true},
+		{Name: "All cores for 90 s", Length: 90 * time.Second, threads: 1, full: true},
 	}
 }
 
@@ -100,25 +100,25 @@ func (l Load) phase(ctx context.Context, p Phase) (r Result, stopped bool) {
 	r.Name, r.Symptom = p.Name, true
 	r.Level, r.Found, r.Advice = judgeFlows(s)
 	if busyErr == nil {
-		r.Found += fmt.Sprintf(", quietest core %d%%", int(busy))
+		r.Found += fmt.Sprintf(", lowest core load %d%%", int(busy))
 	}
 	switch {
 	case r.Level > Unknown: // a problem counts, whatever else went wrong
 	case ctx.Err() != nil:
-		r.Level, r.Advice = Unknown, "Cancelled."
+		r.Level, r.Advice = Unknown, "Stopped during this phase."
 	case r.Level == Good && p.full && (busyErr != nil || busy < 95):
-		r.Level, r.Advice = Unknown, "Could not confirm a full load on every core, so this phase proves nothing."
+		r.Level, r.Advice = Unknown, "This phase does not count: dantecheck could not confirm a full load on every core."
 	}
 	if others := newLate(s.Others); others > 0 {
 		r.Level = max(r.Level, Warning)
-		r.Advice = explain(r.Advice, "At the same time, receivers reported "+count(int(others), "new late packet", "new late packets")+" on flows not known to be from or to this PC")
+		r.Advice = explain(r.Advice, count(int(others), "new late packet", "new late packets")+" on other flows, with no known link to this PC")
 	}
 	if loadErr != nil {
 		r.Level, r.Advice = max(r.Level, Unknown), explain(r.Advice, "The load failed: "+loadErr.Error())
 	}
 	r.Advice = explain(r.Advice, s.Missing)
 	if stopped = stopped || l.StopLate && newLate(s.Flows) > 0; stopped {
-		r.Advice += " The test stopped here."
+		r.Advice += " The stress test stopped here."
 	}
 	return r, stopped
 }

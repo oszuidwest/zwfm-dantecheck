@@ -73,7 +73,7 @@ func TestPage(t *testing.T) {
 	contains(t, text, "Listening to the Dante network", "data-busy", "Stop")
 
 	text = wait(t, get, "data-busy", false)
-	contains(t, text, "Other flow, ", " to MIXER, flow 1: ", ">Checks OK: ", `data-name="Adapter type"`, " to ", `class="meter`, `aria-label="About Latency"`, "Results for adapter "+o.adapter.Name+", ", ">Run check</button>", "Start watch", "Start stress test", "Audio that may drop out during the test: <b>", "MIXER to STUDIO-PC")
+	contains(t, text, "Other flow, ", " to MIXER, flow 1: ", ">Checks OK: ", `data-name="Adapter type"`, " to ", `class="meter`, `aria-label="About Latency"`, "Results for adapter "+o.adapter.Name+", ", ">Run check</button>", "Start watch", "Start stress test", "Audio may drop out.", "Flows on adapter "+o.adapter.Name+": <b>", "MIXER to STUDIO-PC")
 	if strings.Contains(text, "Quiet") {
 		t.Error("the stress test ran without a request")
 	}
@@ -81,7 +81,7 @@ func TestPage(t *testing.T) {
 	form.Set("stress", "yes")
 	form.Set("off-air", "yes")
 	get("/start", form)
-	contains(t, wait(t, get, "data-busy", false), "<h2>Stress test</h2>", `data-name="Quiet"`)
+	contains(t, wait(t, get, "data-busy", false), "<h2>Stress test results</h2>", `data-name="Quiet"`)
 }
 
 // wait returns the page as soon as it has this text, or no longer has it.
@@ -104,9 +104,9 @@ func TestPageStops(t *testing.T) {
 	p, get := browse(t, o)
 	get("/start", url.Values{"adapter": {o.adapter.Name}})
 	_, text := get("/stop", url.Values{})
-	contains(t, text, "These are the results so far.", ">Run check</button>")
+	contains(t, text, "These are the results so far.", ">Run check</button>", "Audio may drop out.")
 	_, text = get("/start", url.Values{"adapter": {"does not exist"}})
-	contains(t, text, "The check failed", "does not exist", "Results for adapter "+o.adapter.Name+", ", `data-name="Adapter type"`)
+	contains(t, text, "<h1>Error</h1>", "does not exist", "Results for adapter "+o.adapter.Name+", ", `data-name="Adapter type"`)
 
 	get("/start", url.Values{"adapter": {o.adapter.Name}, "stress": {"yes"}, "off-air": {"yes"}})
 	p.mu.Lock()
@@ -122,8 +122,8 @@ func TestPageWatches(t *testing.T) {
 	o.reports = filepath.Join(t.TempDir(), "dantecheck")
 	_, get := browse(t, o)
 	get("/start", url.Values{"adapter": {o.adapter.Name}, "watch": {"yes"}})
-	text := wait(t, get, "3 flows. Up to 42%", true) // this PC and its flows are known
-	contains(t, text, "Watching the Dante network", `data-busy="2000"`, "Report: "+o.reports)
+	text := wait(t, get, "3 flows. Peak latency up to 42%", true) // this PC and its flows are known
+	contains(t, text, "Watch running", `data-busy="2000"`, "Report: "+o.reports)
 	_, text = get("/stop", url.Values{})
 	contains(t, text, `data-name="Events"`, "Measured for", "Start watch")
 	if strings.Contains(text, "<h1>Stopped</h1>") {
@@ -177,7 +177,7 @@ func TestPageWatchCannotSave(t *testing.T) {
 	get("/start", url.Values{"adapter": {o.adapter.Name}, "watch": {"yes"}})
 	time.Sleep(3 * refreshEvery)
 	_, text := get("/stop", url.Values{})
-	contains(t, text, "The report could not be saved: ", "Measured for")
+	contains(t, text, "Cannot save the report: ", "Measured for")
 }
 
 func TestPageWaitsForNetwork(t *testing.T) {
@@ -255,7 +255,7 @@ func TestPageAdapterGone(t *testing.T) {
 		if err := pageTemplate.Execute(&text, v); err != nil {
 			t.Fatal(err)
 		}
-		contains(t, text.String(), "<h1>"+v.Banner.Title+"</h1>", `<option value="" selected>Choose an adapter</option>`, "check this adapter.</p>") // else this seems to be about Wi-Fi
+		contains(t, text.String(), "<h1>"+v.Banner.Title+"</h1>", `<option value="" selected>Choose an adapter</option>`, "Click Run check.</p>") // else this seems to be about Wi-Fi
 	}
 }
 
