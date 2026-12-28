@@ -120,8 +120,9 @@ func TestRestart(t *testing.T) {
 	if s := n.snapshot(now); !n.devices[pcID].interrupted || s.Flows[0].NewLate != 3 {
 		t.Errorf("10 seconds of silence: %+v", s)
 	}
+	n.devices[pcID].flows = append(n.devices[pcID].flows, flow{peak: time.Millisecond, newLate: 2})
 	n.Restart()
-	if s := n.snapshot(now); len(s.Flows) != 1 || s.Flows[0].Peak != 0 || s.Flows[0].NewLate != 0 || n.devices[pcID].interrupted {
+	if s := n.snapshot(now); len(s.Flows) != 1 || s.Flows[0].Peak != 0 || s.Flows[0].NewLate != 0 || n.devices[pcID].flows[1] != (flow{}) || n.devices[pcID].interrupted {
 		t.Errorf("a new measurement: %+v", s)
 	}
 	n.hear(now.Add(time.Second), pcID, 4, time.Millisecond, 104)

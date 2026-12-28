@@ -114,13 +114,8 @@ func readMedium(row *windows.MibIfRow2, key registry.Key) (Medium, error) {
 	if err != nil {
 		return 0, fmt.Errorf("read the device ID of the adapter: %w", err)
 	}
-	switch bus, _, _ := strings.Cut(device, `\`); strings.ToUpper(bus) {
-	case "PCI":
-		return Wired, nil
-	case "USB":
-		return USB, nil
-	}
-	return Virtual, nil
+	bus, _, _ := strings.Cut(device, `\`)
+	return map[string]Medium{"PCI": Wired, "USB": USB}[strings.ToUpper(bus)], nil // anything else is Virtual
 }
 
 // readPowerOff reads whether Windows can turn off the adapter. Without a value it can.
