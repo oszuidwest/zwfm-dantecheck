@@ -30,6 +30,7 @@ type window struct {
 	view    view
 	picked  string // name of the row that the user selected
 	filling bool   // the program changes the list, not the user
+	shown   string // name of the row in detail
 
 	main               *ui.Main
 	adapters           *ui.ComboBox
@@ -76,13 +77,13 @@ func (w *window) build() {
 	w.main = ui.NewMain(ui.OptsMain().Title("dantecheck - "+pc).ClassIconId(1).Center(true).Size(width, height).
 		Style(co.WS_OVERLAPPEDWINDOW | co.WS_CLIPCHILDREN | co.WS_VISIBLE))
 	ui.NewStatic(w.main, ui.OptsStatic().Text("Network &adapter").Position(x(16), y(19)))
-	w.adapters = ui.NewComboBox(w.main, ui.OptsComboBox().Position(x(120), y(15)).Width(x(300)))
-	button := func(text string, left int, layout ui.LAY) *ui.Button {
-		return ui.NewButton(w.main, ui.OptsButton().Text(text).Position(left, y(14)).Width(x(110)).Height(y(26)).Layout(layout))
+	buttons := width - x(3*118+8)
+	w.adapters = ui.NewComboBox(w.main, ui.OptsComboBox().Position(x(120), y(15)).Width(buttons-x(120+12)).Layout(ui.LAY_RESIZE_HOLD))
+	button := func(text string, place int) *ui.Button {
+		return ui.NewButton(w.main, ui.OptsButton().Text(text).
+			Position(buttons+x(118)*place, y(14)).Width(x(110)).Height(y(26)).Layout(ui.LAY_MOVE_HOLD))
 	}
-	w.run = button("&Run check", x(432), ui.LAY_HOLD_HOLD)
-	w.watch = button("&Watch...", width-x(16+110+8+110), ui.LAY_MOVE_HOLD)
-	w.stress = button("&Stress test...", width-x(16+110), ui.LAY_MOVE_HOLD)
+	w.run, w.watch, w.stress = button("&Run check", 0), button("&Watch...", 1), button("&Stress test...", 2)
 	w.banner = ui.NewStatic(w.main, ui.OptsStatic().CtrlStyle(co.SS_OWNERDRAW).
 		Position(x(16), y(52)).Size(inside, y(92)).Layout(ui.LAY_RESIZE_HOLD))
 	w.progress = ui.NewProgressBar(w.main, ui.OptsProgressBar().
@@ -268,8 +269,13 @@ func (w *window) fill(was, now []row) {
 // explain shows everything about a row below the list.
 func (w *window) explain(r row) {
 	if text := strings.ReplaceAll(r.Detail, "\n", "\r\n"); w.detail.Text() != text {
-		w.detail.SetText(text)
+		line, _ := w.detail.Hwnd().SendMessage(co.EM_GETFIRSTVISIBLELINE, 0, 0)
+		w.detail.SetText(text) // this scrolls to the top
+		if r.Name == w.shown {
+			_, _ = w.detail.Hwnd().SendMessage(co.EM_LINESCROLL, 0, win.LPARAM(line))
+		}
 	}
+	w.shown = r.Name
 }
 
 var (

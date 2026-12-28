@@ -87,7 +87,10 @@ func (s *session) start(o options) error {
 		})
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		s.done, s.stopping, s.problem, s.latest.Done = nil, false, err, true
+		s.done, s.stopping, s.problem = nil, false, err
+		if !s.latest.Done { // it could not begin
+			s.latest = examination{}
+		}
 	}()
 	return nil
 }

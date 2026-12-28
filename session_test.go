@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"net"
 	"os"
 	"path/filepath"
 	"slices"
@@ -194,6 +195,20 @@ func TestSessionAdapters(t *testing.T) {
 	expect("start without the adapter", -1, 1, true, "Error")
 	s.choose("Wi-Fi")
 	expect("the error is over", 0, 0, false, "Not checked yet")
+}
+
+// Without a hardware address, a check ends before there is any result.
+func TestSessionCannotBegin(t *testing.T) {
+	t.Parallel()
+	s := open(t, options{adapter: dante.Adapter{Interface: net.Interface{Name: "Tunnel"}}})
+	start(t, s, s.options)
+	if v := wait(t, s, over); v.Checked || v.Banner.Title != "Error" {
+		t.Errorf("a watch or stress test cannot begin either: %+v", v)
+	}
+	s.choose("Tunnel")
+	if v := s.view(time.Now()); v.Banner.Title != "Not checked yet" {
+		t.Errorf("there are no results: %+v", v)
+	}
 }
 
 func TestRowsWaitForNetwork(t *testing.T) {

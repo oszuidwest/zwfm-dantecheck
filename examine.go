@@ -82,9 +82,10 @@ func examine(ctx context.Context, o options, e examination, show func(examinatio
 			facts.Recount(o.adapter.Interface)
 		}
 		facts.Network = check.From(s, nil)
-		e.Results, e.Events, e.Network = check.Judge(facts), log.Events(), s
+		events := log.Result()
+		e.Results, e.Events, e.Network = check.Judge(facts), events.Events, s
 		if o.watch || len(e.Events) > 0 { // the verdict counts what happened, also if it is over
-			e.Results = slices.Insert(e.Results, 0, log.Result())
+			e.Results = slices.Insert(e.Results, 0, events)
 		}
 		if o.watch && due {
 			saved, e.Unsaved = now, ""
