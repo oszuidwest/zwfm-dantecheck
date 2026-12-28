@@ -228,15 +228,16 @@ func TestBanner(t *testing.T) {
 		class, text string
 	}{
 		{examination{Done: true, Results: []check.Result{good}}, "ok", "No problems found"},
-		{examination{Done: true, Results: []check.Result{good, slow}}, "warning", "Warnings: 1."},
-		{examination{Done: true, Results: []check.Result{slow, broken}}, "critical", "Problems: 1, warnings: 1."},
+		{examination{Done: true, Results: []check.Result{good, slow}}, "warning", "Warnings found: Look at: Power plan."},
+		{examination{Done: true, Results: []check.Result{slow, broken}}, "critical", "Problems found: Fix first: Link speed, Power plan."},
+		{examination{Done: true, Results: []check.Result{good, slow}, Tested: []check.Result{good, {Name: "Overload", Level: check.Warning, Symptom: true}}}, "warning", "Look at: Power plan, Overload."},
 		{examination{Done: true, Results: []check.Result{slow, broken, result("Sleep", check.Warning), late}}, "critical", "Fix first: Link speed, Power plan, Sleep. Then"},
 		{examination{Done: true, Results: []check.Result{good}, Tested: []check.Result{late, good}}, "critical", "No other check shows a cause"},
 		{examination{Done: true, Results: []check.Result{good}, Tested: []check.Result{good, late}}, "critical", "No other check shows a cause"},
 		{examination{Done: true, Results: []check.Result{good, result("Driver", check.Unknown)}}, "", "Unknown: 1."},
 		{examination{Done: true, Stopped: true, Results: []check.Result{good}}, "", "Stopped: These are the results so far. No problems found"},
-		{examination{Done: true, Stopped: true, Results: []check.Result{good, slow}}, "warning", "Warnings found: These are the results so far. Start"},
-		{examination{Done: true, Stopped: true, Watch: true, Results: []check.Result{result("Events", check.Warning), good}}, "warning", "Warnings found: Start"},
+		{examination{Done: true, Stopped: true, Results: []check.Result{good, slow}}, "warning", "Warnings found: These are the results so far. Look at"},
+		{examination{Done: true, Stopped: true, Watch: true, Results: []check.Result{result("Events", check.Warning), good}}, "warning", "Look at: Events."},
 		{examination{Watch: true, Results: []check.Result{broken}}, "", "Click Stop"},
 		{examination{Watch: true, Results: []check.Result{{Level: check.Bad, Found: "2 late", Flows: []dante.Flow{{}}}}}, "critical", "2 late."},
 	} {
@@ -249,13 +250,14 @@ func TestBanner(t *testing.T) {
 
 func TestPageAdapterGone(t *testing.T) {
 	t.Parallel()
-	var text strings.Builder
-	p := page{latest: examination{Adapter: "Dante", Done: true}}
-	v := p.view([]dante.Adapter{{Name: "Wi-Fi"}}, time.Now())
-	if err := pageTemplate.Execute(&text, v); err != nil {
-		t.Fatal(err)
+	for _, p := range []*page{{latest: examination{Adapter: "Dante", Done: true}}, {problem: "adapter gone"}} {
+		var text strings.Builder
+		v := p.view([]dante.Adapter{{Name: "Wi-Fi"}}, time.Now())
+		if err := pageTemplate.Execute(&text, v); err != nil {
+			t.Fatal(err)
+		}
+		contains(t, text.String(), "<h1>"+v.Banner.Title+"</h1>", `<option value="" selected>Choose an adapter</option>`, "check this adapter.</p>") // else this seems to be about Wi-Fi
 	}
-	contains(t, text.String(), "<h1>"+v.Banner.Title+"</h1>", `<option value="" selected>Choose an adapter</option>`, "check this adapter.</p>") // else these results seem to be of Wi-Fi
 }
 
 func TestMeters(t *testing.T) {

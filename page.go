@@ -302,27 +302,28 @@ func bannerOf(e examination, problem string, now time.Time) banner {
 // verdictOf sums up a check that is done.
 func verdictOf(e examination) banner {
 	all := e.all()
-	late, count, names := false, map[check.Level]int{}, map[check.Level][]string{}
+	late, names, causes := false, map[check.Level][]string{}, map[check.Level][]string{}
 	for _, r := range all {
-		count[r.Level]++
+		names[r.Level] = append(names[r.Level], r.Name)
 		if late = late || r.Symptom && r.Level == check.Bad; !r.Symptom {
-			names[r.Level] = append(names[r.Level], r.Name)
+			causes[r.Level] = append(causes[r.Level], r.Name)
 		}
 	}
-	causes := slices.Concat(names[check.Bad], names[check.Warning])
+	toFix := slices.Concat(causes[check.Bad], causes[check.Warning])
+	first := "Fix first: " + strings.Join(toFix, ", ") + "."
 	b := banner{Class: "ok", Title: "All checks passed", Text: "No problems found for Dante on this PC."}
 	worst := check.Worst(all)
 	switch {
-	case late && len(causes) > 0:
-		b.Class, b.Title, b.Text = "critical", "Latency too high", "Fix first: "+strings.Join(causes, ", ")+". Then test again."
+	case late && len(toFix) > 0:
+		b.Class, b.Title, b.Text = "critical", "Latency too high", first+" Then test again."
 	case late:
 		b.Class, b.Title, b.Text = "critical", "Latency too high", "No other check shows a cause. A watch lists the times. Compare them with Event Viewer (eventvwr.msc)."
 	case worst == check.Bad:
-		b.Class, b.Title, b.Text = "critical", "Problems found", fmt.Sprintf("Start at the top of the list. Problems: %d, warnings: %d.", count[check.Bad], count[check.Warning])
+		b.Class, b.Title, b.Text = "critical", "Problems found", first
 	case worst == check.Warning:
-		b.Class, b.Title, b.Text = "warning", "Warnings found", fmt.Sprintf("Start at the top of the list. Warnings: %d.", count[check.Warning])
+		b.Class, b.Title, b.Text = "warning", "Warnings found", "Look at: "+strings.Join(names[check.Warning], ", ")+"."
 	case worst == check.Unknown:
-		b.Class, b.Title, b.Text = "", "Some checks could not be completed", fmt.Sprintf("Unknown: %d. The rest is OK.", count[check.Unknown])
+		b.Class, b.Title, b.Text = "", "Some checks could not be completed", fmt.Sprintf("Unknown: %d. The rest is OK.", len(names[check.Unknown]))
 	}
 	if e.Stopped && !e.Watch { // a watch always ends this way
 		b.Text = "These are the results so far. " + b.Text

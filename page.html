@@ -23,7 +23,7 @@
 {{if .Busy}}<span>Network adapter <b>{{.Adapter}}</b></span><button>Stop</button>
 {{else}}<label for="adapter">Network adapter</label>
 <select id="adapter" name="adapter" required>
-{{if not .Listed}}<option value=""{{if .Adapter}} selected{{end}}>Choose an adapter</option>{{end}}
+{{if not .Listed}}<option value="" selected>Choose an adapter</option>{{end}}
 {{range .Adapters}}<option value="{{.Name}}"{{if eq .Name $.Adapter}} selected{{end}}>{{.Name}} ({{.IP}})</option>
 {{end}}</select>
 <button class="main">Run check</button>{{end}}
