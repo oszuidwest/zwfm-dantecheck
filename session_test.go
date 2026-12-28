@@ -34,12 +34,12 @@ func start(t *testing.T, s *session, o options) {
 func wait(t *testing.T, s *session, wanted func(view) bool) view {
 	t.Helper()
 	for range 300 {
-		if v := s.view(time.Now()); wanted(v) {
+		if v := s.view(); wanted(v) {
 			return v
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
-	t.Fatalf("waited too long\n%s", text(s.view(time.Now())))
+	t.Fatalf("waited too long\n%s", text(s.view()))
 	return view{}
 }
 
@@ -67,11 +67,11 @@ func TestSession(t *testing.T) {
 	t.Parallel()
 	o := studio(t)
 	s := open(t, o)
-	if v := s.view(time.Now()); v.Banner.Title != "Not checked yet" || v.Chosen != 0 || v.Checked {
+	if v := s.view(); v.Banner.Title != "Not checked yet" || v.Chosen != 0 || v.Checked {
 		t.Errorf("before the first check: %+v", v)
 	}
 	start(t, s, o)
-	if v := s.view(time.Now()); !v.Busy || v.Checked || v.Banner.Title != "Listening to the Dante network" {
+	if v := s.view(); !v.Busy || v.Checked || v.Banner.Title != "Listening to the Dante network" {
 		t.Errorf("at the start: %+v", v)
 	}
 	v := wait(t, s, over)
@@ -94,7 +94,7 @@ func TestSessionStops(t *testing.T) {
 	s := open(t, o)
 	start(t, s, o)
 	s.stop()
-	if v := s.view(time.Now()); v.Busy && !v.Stopping {
+	if v := s.view(); v.Busy && !v.Stopping {
 		t.Error("the window does not know that the check stops")
 	}
 	contains(t, text(wait(t, s, over)), "These are the results so far.")
@@ -111,7 +111,7 @@ func TestSessionWatches(t *testing.T) {
 	start(t, s, o.forWatch())
 	running := wait(t, s, func(v view) bool { return strings.Contains(v.Banner.Text, "3 flows. Peak latency up to 42%") }) // this PC and its flows are known
 	s.halt()
-	v := s.view(time.Now())
+	v := s.view()
 	contains(t, text(v), " | Events | Measured for")
 	if v.Banner.Title == "Stopped" {
 		t.Error("a watch should end with a normal verdict")
@@ -168,7 +168,7 @@ func TestSessionCannotSave(t *testing.T) {
 	running := wait(t, s, func(v view) bool { return strings.HasPrefix(v.Status, "Cannot save the report: ") })
 	contains(t, running.Banner.Title, "Watch running")
 	s.halt()
-	contains(t, text(s.view(time.Now())), "Cannot save the report: ", "Measured for")
+	contains(t, text(s.view()), "Cannot save the report: ", "Measured for")
 }
 
 // The results must never seem to be about another adapter.
@@ -181,7 +181,7 @@ func TestSessionAdapters(t *testing.T) {
 		chosen: "Dante", latest: examination{Adapter: "Dante", Done: true, Results: []check.Result{{Name: "Driver"}}}}
 	expect := func(when string, chosen, rows int, checked bool, title string) {
 		t.Helper()
-		if v := s.view(time.Now()); v.Chosen != chosen || len(v.Rows) != rows || v.Checked != checked || v.Banner.Title != title {
+		if v := s.view(); v.Chosen != chosen || len(v.Rows) != rows || v.Checked != checked || v.Banner.Title != title {
 			t.Errorf("%s: %+v", when, v)
 		}
 	}
@@ -209,16 +209,20 @@ func TestSessionCannotBegin(t *testing.T) {
 		t.Errorf("a watch or stress test cannot begin either: %+v", v)
 	}
 	s.choose("Tunnel")
-	if v := s.view(time.Now()); v.Banner.Title != "Not checked yet" {
+	if v := s.view(); v.Banner.Title != "Not checked yet" {
 		t.Errorf("there are no results: %+v", v)
 	}
 }
 
 func TestRowsWaitForNetwork(t *testing.T) {
 	t.Parallel()
+	results := check.Judge(check.Facts{Network: check.From(dante.Snapshot{}, nil)})
 	for _, listened := range []bool{false, true} {
 		var waiting []string
-		for _, r := range rowsOf(examination{Listened: listened, Results: check.Judge(check.Facts{})}) {
+		for _, r := range rowsOf(examination{Listened: listened, Results: results}) {
+			if r.Name == "Dante devices" && strings.Contains(r.Detail, "check the cable") != listened {
+				t.Errorf("listened %v, detail: %q", listened, r.Detail)
+			}
 			if r.Verdict == "In progress" {
 				waiting = append(waiting, r.Name)
 			}

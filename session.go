@@ -137,7 +137,7 @@ type banner struct {
 	Now, Max    int // progress; without Max there is no bar
 }
 
-func (s *session) view(now time.Time) view {
+func (s *session) view() view {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.done == nil { // the list is locked while a check runs
@@ -151,7 +151,7 @@ func (s *session) view(now time.Time) view {
 		Adapters: s.adapters,
 		Chosen:   slices.IndexFunc(s.adapters, func(a dante.Adapter) bool { return a.Name == s.chosen }),
 		Busy:     s.done != nil, Stopping: s.stopping,
-		Banner: bannerOf(e, s.problem, now), Status: statusOf(e),
+		Banner: bannerOf(e, s.problem, time.Now()), Status: statusOf(e),
 	}
 	if s.chosen != e.Adapter { // these results are about another adapter
 		if s.problem == nil {
@@ -173,6 +173,8 @@ func rowsOf(e examination) []row {
 	for _, r := range e.Results {
 		shown := rowOf(r)
 		if !e.Listened && r.Live && r.Level == check.Unknown {
+			r.Advice = "" // too early
+			shown = rowOf(r)
 			shown.Verdict = "In progress"
 		}
 		byLevel[r.Level] = append(byLevel[r.Level], shown)

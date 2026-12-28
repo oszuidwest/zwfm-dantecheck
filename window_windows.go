@@ -224,7 +224,7 @@ func (w *window) ask(question, text string, answers ...string) int {
 
 // refresh shows the latest state. It leaves alone what is still the same, because that flickers.
 func (w *window) refresh() {
-	was, now := w.view, w.session.view(time.Now())
+	was, now := w.view, w.session.view()
 	w.view = now
 
 	same := func(a, b dante.Adapter) bool { return a.Name == b.Name && a.IP == b.IP }
