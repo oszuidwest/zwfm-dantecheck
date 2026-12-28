@@ -107,17 +107,18 @@ const watchTime = 7 * 24 * time.Hour
 
 // start begins a check, unless one is running.
 func (p *page) start(name string, o options) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.stop != nil {
+		return nil
+	}
+	p.latest = examination{} // if this fails, the old results are of another adapter
 	all, err := p.adapters()
 	if err != nil {
 		return err
 	}
 	if o.adapter, err = pick(all, name); err != nil {
 		return err
-	}
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	if p.stop != nil {
-		return nil
 	}
 	ctx, stop := context.WithCancel(p.ctx)
 	done := make(chan struct{})

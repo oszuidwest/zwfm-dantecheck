@@ -107,6 +107,9 @@ func TestPageStops(t *testing.T) {
 	contains(t, text, "These are the results so far.", ">Run check</button>")
 	_, text = get("/start", url.Values{"adapter": {"does not exist"}})
 	contains(t, text, "The check failed", "does not exist")
+	if strings.Contains(text, `class="when"`) {
+		t.Error("the failure shows the adapter of the check before it")
+	}
 
 	get("/start", url.Values{"adapter": {o.adapter.Name}, "stress": {"yes"}, "off-air": {"yes"}})
 	p.mu.Lock()
@@ -228,16 +231,16 @@ func TestBanner(t *testing.T) {
 		{examination{Done: true, Results: []check.Result{good, slow}}, "warning", "Warnings: 1."},
 		{examination{Done: true, Results: []check.Result{slow, broken}}, "critical", "Problems: 1, warnings: 1."},
 		{examination{Done: true, Results: []check.Result{slow, broken, late}}, "critical", "Fix first: Link speed, Power plan. Then"},
-		{examination{Done: true, Results: []check.Result{good}, Tested: []check.Result{{Symptom: true}, late, {Symptom: true}}}, "critical", "No other check shows a cause"},
+		{examination{Done: true, Results: []check.Result{good}, Tested: []check.Result{good, late, good}}, "critical", "No other check shows a cause"},
 		{examination{Done: true, Results: []check.Result{good, result("Driver", check.Unknown)}}, "", "Unknown: 1."},
-		{examination{Done: true, Stopped: true, Results: []check.Result{good}}, "", "results so far. No problems found"},
-		{examination{Done: true, Stopped: true, Results: []check.Result{good, slow}}, "warning", "results so far. Start"},
+		{examination{Done: true, Stopped: true, Results: []check.Result{good}}, "", "Stopped: These are the results so far. No problems found"},
+		{examination{Done: true, Stopped: true, Results: []check.Result{good, slow}}, "warning", "Warnings found: These are the results so far. Start"},
 		{examination{Done: true, Stopped: true, Watch: true, Results: []check.Result{result("Events", check.Warning), good}}, "warning", "Warnings: 1."},
 		{examination{Watch: true, Results: []check.Result{broken}}, "", "Click Stop"},
 		{examination{Watch: true, Results: []check.Result{{Level: check.Bad, Found: "2 late", Flows: []dante.Flow{{}}}}}, "critical", "2 late."},
 	} {
 		c.e.Adapter = "Dante"
-		if b := bannerOf(c.e, "", time.Now()); b.Class != c.class || !strings.Contains(b.Text, c.text) {
+		if b := bannerOf(c.e, "", time.Now()); b.Class != c.class || !strings.Contains(b.Title+": "+b.Text, c.text) {
 			t.Errorf("%+v gave %+v", c.e, b)
 		}
 	}

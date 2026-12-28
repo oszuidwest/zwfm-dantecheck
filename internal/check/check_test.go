@@ -134,6 +134,9 @@ func TestJudge(t *testing.T) {
 			f.Network.Value.ListenFailed, f.Network.Value.Up = true, false
 			f.Network.Value.Missing = "Gone"
 		}, "Latency", Unknown, "0 new late"},
+		{"PC without Dante, but late", func(f *Facts) {
+			f.Network.Value = dante.Snapshot{Missing: "Not heard", Flows: []dante.Flow{measured(ms, 0, 1)}}
+		}, "Latency", Bad, "1 new late"},
 		{"listening failed, but late", func(f *Facts) {
 			f.Network.Value = dante.Snapshot{ListenFailed: true, Missing: "Gone", Flows: []dante.Flow{measured(ms, 0, 1)}}
 		}, "Latency", Bad, "1 new late"},
