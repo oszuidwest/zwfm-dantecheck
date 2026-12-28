@@ -57,7 +57,8 @@ func (s *setup) source(slot, slots int) (sender string, limit time.Duration) {
 }
 
 // readSetup reads the subscriptions and flows of a device, one request at a time. version is
-// the protocol version that the device announced.
+// the protocol version that the device announced. If only the flows cannot be read, the rest
+// still comes along with the error.
 func readSetup(ctx context.Context, from netip.Addr, to netip.AddrPort, version string) (*setup, error) {
 	protocol, err := protocolFor(version)
 	if err != nil {
@@ -95,7 +96,8 @@ func readSetup(ctx context.Context, from netip.Addr, to netip.AddrPort, version 
 		return r.u16(at + 8)
 	})
 	if err != nil {
-		s.flows = nil // the subscriptions are still useful
+		s.flows = nil
+		return s, fmt.Errorf("read the flows: %w", err)
 	}
 	return s, nil
 }

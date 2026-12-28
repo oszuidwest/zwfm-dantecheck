@@ -228,9 +228,12 @@ func (n *Network) readDevices(ctx context.Context) {
 		d.asked = now
 		to, version := netip.AddrPortFrom(d.addr, a.port), a.version
 		wg.Go(func() {
-			if s, err := readSetup(ctx, from.IP, to, version); err == nil {
-				n.set(func() { d.setup = s })
-			}
+			s, err := readSetup(ctx, from.IP, to, version)
+			n.set(func() {
+				if err == nil || d.setup == nil { // a busy PC can miss an answer
+					d.setup = s
+				}
+			})
 		})
 	}
 	n.mu.Unlock()

@@ -213,6 +213,35 @@ func TestReadSetupFromSilentDevice(t *testing.T) {
 	}
 }
 
+// Without an answer about the flows, the flows that were read before still count.
+func TestReadDevicesKeepsFlows(t *testing.T) {
+	t.Parallel()
+	to := serve(t, func(request []byte) [][]byte {
+		b := make([]byte, 50) // no channels, no records
+		copy(b, request[:8])
+		b[3], b[9] = 50, resultSuccess
+		if request[6] == opRxFlowStatus>>8 {
+			b[9] = 0x22 // refused
+		}
+		return [][]byte{b}
+	})
+	n := testNetwork()
+	n.adapter = Adapter{IP: loopback, Subnet: netip.MustParsePrefix("127.0.0.0/8")}
+	n.announced["mixer"] = &announcement{name: "MIXER", id: mixerID, port: to.Port(), version: "2.8.15"}
+	n.receive(time.Now(), loopback, &heartbeat{id: mixerID, sequence: 1})
+	d := n.devices[mixerID]
+	n.readDevices(t.Context())
+	if d.setup == nil {
+		t.Fatal("the rest of the setup is lost")
+	}
+	known := &setup{flows: []rxFlow{{number: 1}}}
+	d.setup, d.asked = known, time.Time{}
+	n.readDevices(t.Context())
+	if d.setup != known {
+		t.Errorf("the flows are lost: %+v", d.setup)
+	}
+}
+
 // A device that keeps saying "there is more" must not hold us up.
 func TestPagesEnd(t *testing.T) {
 	t.Parallel()
