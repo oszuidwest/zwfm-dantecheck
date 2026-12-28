@@ -32,6 +32,7 @@ func TestPhaseResult(t *testing.T) {
 		{"late, also if the cores were not full", PhaseResult{Phase: full, Busy: known(10.0), Late: 1}, Bad},
 		{"late while the load failed", PhaseResult{Late: 1, LoadErr: errors.New("gone")}, Bad},
 		{"error", PhaseResult{Share: known(0.3), Err: errors.New("gone")}, Unknown},
+		{"error after no headroom", PhaseResult{Share: known(1.0), Err: errors.New("gone")}, Bad},
 	} {
 		if got := c.in.Result().Level; got != c.want {
 			t.Errorf("%s: %s, want %s", c.name, got, c.want)
@@ -163,6 +164,21 @@ func TestLoadStopsWithoutFinalReading(t *testing.T) {
 		if l.Run(t.Context(), []Phase{{Length: time.Hour}, {Length: time.Hour}}); len(results) != 1 || results[0].Level != Bad {
 			t.Errorf("%s: %+v", name, results)
 		}
+	}
+}
+
+// Dante on this PC goes silent, and after the phase another device still reports late packets.
+func TestLoadCountsLateWhileSilent(t *testing.T) {
+	read, count := fakeNetwork(0), 0
+	l := Load{Read: func() (dante.Snapshot, error) {
+		s, err := read()
+		if count++; count > 2 {
+			s.Up, s.Flows[0].NewLate = false, 3
+		}
+		return s, err
+	}}
+	if r := l.phase(t.Context(), Phase{Length: time.Millisecond}); r.Late != 3 || r.Result().Level != Bad {
+		t.Errorf("%+v", r)
 	}
 }
 

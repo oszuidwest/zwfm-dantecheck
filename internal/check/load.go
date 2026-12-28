@@ -83,7 +83,7 @@ type PhaseResult struct {
 // Result turns the outcome into a row of the report.
 func (p PhaseResult) Result() Result {
 	r := Result{Name: p.Phase.Name}
-	if p.Err != nil && p.Late == 0 {
+	if p.Err != nil && Timing(p.Late, p.Share.Value) != Bad { // what went wrong still counts
 		r.Found = Sentence(p.Err.Error())
 		return r
 	}
@@ -187,17 +187,18 @@ func (l Load) phase(ctx context.Context, p Phase) PhaseResult {
 		return r
 	}
 	after, err := l.Read()
-	switch {
-	case err != nil:
+	if err != nil {
 		r.Err = err
+		return r
+	}
+	late, matched := newLate(before.Flows, after.Flows)
+	r.Late = max(seen, late)
+	switch {
 	case !after.Up || !after.Heard.After(before.Heard):
 		r.Err = errors.New("no recent Dante status messages heard from this PC")
 	case len(after.Flows) == 0:
 		r.Err = errors.New("no flows to measure")
 	default:
-		var matched int
-		r.Late, matched = newLate(before.Flows, after.Flows)
-		r.Late = max(r.Late, seen)
 		r.MissingCounts = !before.Complete || !after.Complete || matched != len(before.Flows) || matched != len(after.Flows)
 		r.MissingPeak = slices.ContainsFunc(after.Flows, func(f dante.Flow) bool { return !measured[f.Key] })
 		r.Others, _ = newLate(before.Others, after.Others)
