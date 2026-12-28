@@ -316,7 +316,7 @@ func verdictOf(e examination) banner {
 	case late && len(causes) > 0:
 		b.Class, b.Title, b.Text = "critical", "Latency too high", "Fix first: "+strings.Join(causes, ", ")+". Then test again."
 	case late:
-		b.Class, b.Title, b.Text = "critical", "Latency too high", "No other check shows a cause. A watch report lists the times. Compare them with Event Viewer (eventvwr.msc)."
+		b.Class, b.Title, b.Text = "critical", "Latency too high", "No other check shows a cause. Compare the times in a watch report with Event Viewer (eventvwr.msc)."
 	case worst == check.Bad:
 		b.Class, b.Title, b.Text = "critical", "Problems found", fmt.Sprintf("Start at the top of the list. Problems: %d, warnings: %d.", count[check.Bad], count[check.Warning])
 	case worst == check.Warning:
