@@ -77,17 +77,17 @@ func NewWatch(now time.Time) *Watch {
 func (w *Watch) Add(now time.Time, s dante.Snapshot, err error) bool {
 	now, w.changed = now.Round(0), false
 	step := now.Sub(w.last)
-	if step > maxGap {
-		w.resumed = now
-		for _, e := range w.latest {
-			if e.End.IsZero() {
-				e.End = w.last // what happened during the gap is not known
-			}
-		}
-		w.add("", Event{Time: w.last, End: now, Text: "No measurements: this PC was asleep or too busy, or its clock changed"})
-	}
 	if step > maxGap || err != nil {
 		w.missed += step
+		for key, e := range w.latest {
+			if key != "listen" && e.End.IsZero() {
+				e.End = w.last // what happens while we cannot hear it is not known
+			}
+		}
+	}
+	if step > maxGap {
+		w.resumed = now
+		w.add("", Event{Time: w.last, End: now, Text: "No measurements: this PC was asleep or too busy, or its clock changed"})
 	}
 	w.last = now
 	problem := ""

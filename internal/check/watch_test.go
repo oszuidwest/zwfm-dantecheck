@@ -153,6 +153,18 @@ func TestWatchSilenceAfterSleep(t *testing.T) {
 	}
 }
 
+func TestWatchSilenceWithoutListening(t *testing.T) {
+	t.Parallel()
+	w, run := overnight()
+	s := sending(0)
+	s.Devices = []dante.Device{{ID: "mixer", Name: "Mixer", Silent: true, Heard: watchFrom}}
+	run(20*time.Second, s, nil)
+	run(time.Hour, dante.Snapshot{}, errors.New("adapter gone"))
+	if got := texts(w); !strings.Contains(got, "Mixer sent no Dante status messages, for ") || strings.Contains(got, "messages, for 1 h") {
+		t.Error("we cannot hear who is silent without listening:", got)
+	}
+}
+
 func TestWatchIsBounded(t *testing.T) {
 	t.Parallel()
 	w := NewWatch(watchFrom)
