@@ -242,11 +242,11 @@ func TestBanner(t *testing.T) {
 func TestMeters(t *testing.T) {
 	t.Parallel()
 	ms := time.Millisecond
-	got := metersOf([]dante.Flow{
+	got := rowOf(check.Result{Flows: []dante.Flow{
 		{Sender: "A", Receiver: "B", Counted: true, Peak: 2900 * time.Microsecond, Limit: 10 * ms},
 		{Peak: 5 * ms, Limit: 10 * ms}, {Peak: 12 * ms, Limit: 10 * ms}, {Peak: ms, Limit: 10 * ms, NewLate: 1},
 		{Peak: ms, Limit: 10 * ms}, {Peak: ms}, // setting not known yet
-	})
+	}}).Meters
 	want := []meter{{Percent: 29, Class: "ok"}, {Percent: 50, Class: "warning"}, {Percent: 100, Class: "critical"}, {Percent: 10, Class: "critical"}, {Percent: 10, Class: "unknown"}}
 	if len(got) != len(want) {
 		t.Fatalf("%+v", got)

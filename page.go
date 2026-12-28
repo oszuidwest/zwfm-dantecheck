@@ -255,22 +255,17 @@ func stressRows(e examination) []row {
 var classes = map[check.Level]string{check.Good: "ok", check.Warning: "warning", check.Bad: "critical", check.Unknown: "unknown"}
 
 func rowOf(r check.Result) row {
-	return row{Result: r, Class: classes[r.Level], Says: r.Level.String(), Meters: metersOf(r.Flows)}
-}
-
-func metersOf(flows []dante.Flow) []meter {
-	var all []meter
-	for _, f := range flows {
-		if f.Used() == 0 {
-			continue
+	shown := row{Result: r, Class: classes[r.Level], Says: r.Level.String()}
+	for _, f := range r.Flows {
+		if used := f.Used(); used != 0 {
+			shown.Meters = append(shown.Meters, meter{
+				Name:    f.Sender + " to " + f.Receiver,
+				Text:    check.Milliseconds(f.Peak) + " of " + check.Milliseconds(f.Limit),
+				Percent: int(min(100, used)), Class: classes[check.Timing(f.NewLate, used, f.Counted)],
+			})
 		}
-		all = append(all, meter{
-			Name:    f.Sender + " to " + f.Receiver,
-			Text:    check.Milliseconds(f.Peak) + " of " + check.Milliseconds(f.Limit),
-			Percent: int(min(100, f.Used())), Class: classes[check.Timing(f.NewLate, f.Used(), f.Counted)],
-		})
 	}
-	return all
+	return shown
 }
 
 func bannerOf(e examination, problem string, now time.Time) banner {
