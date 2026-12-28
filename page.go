@@ -30,12 +30,12 @@ var pageTemplate = template.Must(template.ParseFS(assets, "page.html"))
 type page struct {
 	ctx      context.Context
 	options  options
+	phases   []check.Phase // of the stress test
 	adapters func() ([]dante.Adapter, error)
 	host     string // what the browser calls us
 
 	mu      sync.Mutex
-	stop    context.CancelFunc // nil if nothing runs
-	done    chan struct{}      // closed when the check is done
+	stop    func() // stops the check and waits until it is done; nil if nothing runs
 	latest  examination
 	problem string
 }
@@ -48,9 +48,9 @@ func serve(ctx context.Context, o options, adapter string) error {
 	if err != nil {
 		return fmt.Errorf("open a local port: %w", err)
 	}
-	p := &page{ctx: ctx, options: o, adapters: adapters, host: l.Addr().String()}
+	p := &page{ctx: ctx, options: o, phases: check.Phases(), adapters: adapters, host: l.Addr().String()}
 	defer p.halt()
-	if err := p.start(adapter, task{}); !errors.Is(err, errNoAdapter) { // with another name, the user chooses from the list
+	if err := p.start(adapter, o); !errors.Is(err, errNoAdapter) { // with another name, the user chooses from the list
 		p.fail(err)
 	}
 	server := &http.Server{Handler: p.handler(), ReadHeaderTimeout: 5 * time.Second, ErrorLog: log.New(io.Discard, "", 0)}
@@ -64,12 +64,18 @@ func (p *page) handler() http.Handler {
 	mux.HandleFunc("GET /{$}", p.show)
 	mux.HandleFunc("POST /start", func(w http.ResponseWriter, r *http.Request) {
 		asked := func(name string) bool { return r.PostFormValue(name) != "" }
-		do := task{watch: asked("watch"), stress: asked("stress"), stopLate: asked("stop-late")}
-		if do.stress && !asked("off-air") {
+		o := p.options // everything starts with the normal check
+		switch {
+		case asked("stress") && !asked("off-air"):
 			http.Error(w, "First confirm that this PC is off air and not recording.", http.StatusBadRequest)
 			return
+		case asked("stress"):
+			o.phases, o.stopLate = p.phases, asked("stop-late")
+			o.duration = min(o.duration, listenTime) // the off-air checkbox is about right now
+		case asked("watch"):
+			o.watch, o.duration = true, watchTime
 		}
-		p.fail(p.start(r.PostFormValue("adapter"), do))
+		p.fail(p.start(r.PostFormValue("adapter"), o))
 		http.Redirect(w, r, "/", http.StatusSeeOther)
 	})
 	mux.HandleFunc("POST /stop", func(w http.ResponseWriter, r *http.Request) {
@@ -95,33 +101,17 @@ func (p *page) protect(next http.Handler) http.Handler {
 	})
 }
 
-// task is what happens after a click. Everything starts with the normal check.
-type task struct {
-	watch    bool
-	stress   bool
-	stopLate bool // end the stress test at the first late packet
-}
-
 // watchTime is a limit in case someone forgets it. Usually the user stops earlier.
 const watchTime = 7 * 24 * time.Hour
 
 // start begins a check, unless one is running.
-func (p *page) start(name string, do task) error {
+func (p *page) start(name string, o options) error {
 	all, err := p.adapters()
 	if err != nil {
 		return err
 	}
-	o := p.options
-	o.phases = nil
 	if o.adapter, err = pick(all, name); err != nil {
 		return err
-	}
-	switch {
-	case do.stress:
-		o.phases, o.stopLate = p.options.phases, do.stopLate
-		o.duration = min(o.duration, listenTime) // the off-air checkbox is about right now
-	case do.watch:
-		o.watch, o.duration = true, watchTime
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -129,11 +119,10 @@ func (p *page) start(name string, do task) error {
 		return nil
 	}
 	ctx, stop := context.WithCancel(p.ctx)
-	p.stop, p.problem = stop, ""
+	done := make(chan struct{})
+	p.stop, p.problem = func() { stop(); <-done }, ""
 	e := begin(o)
 	p.latest = e
-	done := make(chan struct{})
-	p.done = done
 	go func() {
 		defer close(done)
 		err := examine(ctx, o, e, func(e examination) {
@@ -153,11 +142,10 @@ func (p *page) start(name string, do task) error {
 // halt stops the check and waits until it is done.
 func (p *page) halt() {
 	p.mu.Lock()
-	stop, done := p.stop, p.done
+	stop := p.stop
 	p.mu.Unlock()
 	if stop != nil {
 		stop()
-		<-done
 	}
 }
 
@@ -193,8 +181,6 @@ type row struct {
 	check.Result
 	Class, Says string
 	Meters      []meter
-	Events      []check.Event // newest first
-	Note        string
 }
 
 // meter is the latency of one flow next to its latency setting.
@@ -214,25 +200,22 @@ type banner struct {
 }
 
 type pageView struct {
-	PC, Version, Adapter string
-	Adapters             []dante.Adapter
-	Busy, More           bool
-	Refresh              int      // in milliseconds
-	Flows                []string // to and from this PC
-	Banner               banner
-	Groups               []rowGroup
+	examination // with only the last events, newest first: the report has more
+	PC, Version string
+	Adapters    []dante.Adapter
+	Busy        bool
+	Flows       []string // to and from this PC
+	Banner      banner
+	Groups      []rowGroup
 }
 
 func (p *page) view(all []dante.Adapter, now time.Time) pageView {
 	pc, _ := os.Hostname()
 	e := p.latest
-	v := pageView{PC: pc, Version: Version, Adapter: e.Adapter, Adapters: all, Busy: p.stop != nil}
-	v.More = !v.Busy && e.Done
-	v.Banner = bannerOf(e, p.problem, now)
-	if v.Refresh = 500; e.Watch {
-		v.Refresh = 2000 // this can take a night
-	}
-	for i, r := range e.Results {
+	v := pageView{examination: e, PC: pc, Version: Version, Adapters: all, Busy: p.stop != nil, Banner: bannerOf(e, p.problem, now)}
+	v.Events = slices.Clone(e.Events[max(0, len(e.Events)-20):])
+	slices.Reverse(v.Events)
+	for _, r := range e.Results {
 		if len(v.Groups) == 0 || v.Groups[len(v.Groups)-1].Name != r.Group {
 			v.Groups = append(v.Groups, rowGroup{Name: r.Group})
 		}
@@ -240,15 +223,6 @@ func (p *page) view(all []dante.Adapter, now time.Time) pageView {
 		shown := rowOf(r)
 		if !e.Listened && r.Live && r.Level == check.Unknown {
 			shown.Class, shown.Says, shown.Advice = "wait", "in progress", ""
-		}
-		if i == 0 {
-			shown.Events = newest(e.Events)
-		}
-		if e.Watch && i == 0 {
-			shown.Note = "Report: " + e.Report
-			if e.Unsaved != "" {
-				shown.Note = "The report could not be saved: " + e.Unsaved
-			}
 		}
 		for _, f := range r.Flows {
 			if name := f.Sender + " to " + f.Receiver; !slices.Contains(v.Flows, name) {
@@ -278,37 +252,20 @@ func stressRows(e examination) []row {
 	return rows
 }
 
-// newest returns the last events, newest first. The report has more of them.
-func newest(events []check.Event) []check.Event {
-	last := slices.Clone(events[max(0, len(events)-20):])
-	slices.Reverse(last)
-	return last
-}
-
 var classes = map[check.Level]string{check.Good: "ok", check.Warning: "warning", check.Bad: "critical", check.Unknown: "unknown"}
 
 func rowOf(r check.Result) row {
-	return row{Result: r, Class: classes[r.Level], Says: r.Level.String(), Meters: metersOf(r.Flows)}
-}
-
-func metersOf(flows []dante.Flow) []meter {
-	var all []meter
-	for _, f := range flows {
-		if f.Limit <= 0 || f.Peak <= 0 {
-			continue
+	shown := row{Result: r, Class: classes[r.Level], Says: r.Level.String()}
+	for _, f := range r.Flows {
+		if used := f.Used(); used != 0 {
+			shown.Meters = append(shown.Meters, meter{
+				Name:    f.Sender + " to " + f.Receiver,
+				Text:    check.Milliseconds(f.Peak) + " of " + check.Milliseconds(f.Limit),
+				Percent: int(min(100, used)), Class: classes[check.Timing(f.NewLate, used, f.Counted)],
+			})
 		}
-		share := 100 * float64(f.Peak) / float64(f.Limit)
-		level := check.Timing(f.NewLate, share)
-		if level == check.Good && !f.Counted {
-			level = check.Unknown
-		}
-		all = append(all, meter{
-			Name:    f.Sender + " to " + f.Receiver,
-			Text:    check.Milliseconds(f.Peak) + " of " + check.Milliseconds(f.Limit),
-			Percent: int(min(100, share)), Class: classes[level],
-		})
 	}
-	return all
+	return shown
 }
 
 func bannerOf(e examination, problem string, now time.Time) banner {
@@ -318,14 +275,13 @@ func bannerOf(e examination, problem string, now time.Time) banner {
 	case e.Adapter == "":
 		return banner{Title: "Choose the network adapter used for Dante", Text: "Click Run check to start. Nothing on this PC or the Dante network is changed."}
 	case !e.Done && e.Watch:
-		b := banner{Title: "Watching the Dante network", Text: "No late packets reported on flows to or from this PC so far."}
-		switch {
-		case len(e.Results) > 0 && e.Results[0].Level == check.Bad:
-			b.Class, b.Text = "critical", "Late packets were reported on flows to or from this PC."
-		case !slices.ContainsFunc(e.Results, func(r check.Result) bool { return len(r.Flows) > 0 }):
-			b.Text = "No audio flows to or from this PC heard yet."
+		b := banner{Title: "Watching the Dante network", Text: "Since " + check.Clock(e.Started) + ". Click Stop when you have seen enough."}
+		if i := slices.IndexFunc(e.Results, func(r check.Result) bool { return r.Flows != nil }); i >= 0 {
+			b.Text += " " + e.Results[i].Found + "."
+			if e.Results[i].Level == check.Bad {
+				b.Class = "critical"
+			}
 		}
-		b.Text = "Since " + check.Clock(e.Started) + ". " + b.Text + " Click Stop when you have seen enough."
 		return b
 	case !e.Done && !e.Listened:
 		length, left := e.Until.Sub(e.Started), max(0, e.Until.Sub(now)).Round(time.Second)
@@ -342,9 +298,6 @@ func bannerOf(e examination, problem string, now time.Time) banner {
 	}
 	b := banner{Class: "ok", Title: "All checks passed", Text: "No problems found for Dante on this PC."}
 	worst := check.Worst(all)
-	if (e.Watch || len(e.Events) > 0) && len(names[worst]) > 1 { // rather name the cause than the list of events
-		names[worst] = slices.DeleteFunc(names[worst], func(name string) bool { return name == e.Results[0].Name })
-	}
 	switch worst {
 	case check.Bad:
 		b.Class, b.Title, b.Text = "critical", "Problems found", "Fix first: "+list(names[check.Bad])+"."

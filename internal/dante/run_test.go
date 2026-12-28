@@ -2,7 +2,6 @@ package dante_test
 
 import (
 	"context"
-	"sync"
 	"testing"
 	"time"
 
@@ -22,16 +21,15 @@ func follow(t *testing.T, change func(*dante.Adapter), ok func(dante.Snapshot) b
 		t.Fatal(err)
 	}
 	ctx, stop := context.WithTimeout(t.Context(), 20*time.Second)
-	var wg sync.WaitGroup
-	defer func() { stop(); wg.Wait() }()
-	wg.Go(func() { n.Run(ctx) })
+	defer stop()
+	defer n.Start(ctx)()
 	for {
-		s, err := n.Snapshot()
-		if err == nil && ok(s) {
+		s := n.Snapshot()
+		if !s.ListenFailed && ok(s) {
 			return s
 		}
 		if ctx.Err() != nil {
-			t.Fatalf("this did not come: %+v, %v", s, err)
+			t.Fatalf("this did not come: %+v", s)
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
@@ -40,13 +38,7 @@ func follow(t *testing.T, change func(*dante.Adapter), ok func(dante.Snapshot) b
 func TestRun(t *testing.T) {
 	t.Parallel()
 	s := follow(t, nil, func(s dante.Snapshot) bool {
-		known := 0
-		for _, f := range s.Flows {
-			if f.Limit > 0 && f.Counted {
-				known++
-			}
-		}
-		return s.Up && s.Complete && known == 3 && len(s.Others) == 1 && s.Others[0].NewLate > 0 && len(s.FewMessages) == 0
+		return s.Missing == "" && len(s.Flows) == 3 && len(s.Others) == 1 && s.Others[0].NewLate > 0 && len(s.FewMessages) == 0
 	})
 	want := map[string]time.Duration{"STUDIO-PC to MIXER, flow 2": 10, "MIXER to STUDIO-PC, flow 1": 4, "PLAYER to STUDIO-PC, flow 2": 4}
 	for _, f := range s.Flows {

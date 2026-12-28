@@ -15,21 +15,18 @@ import (
 	"github.com/oszuidwest/zwfm-dantecheck/internal/dante"
 )
 
-// Level is a verdict. The zero value is unknown: what we do not know never turns green.
+// Level is a verdict. A higher one is more serious.
 type Level int
 
-// All verdicts.
+// All verdicts. The zero value is unknown: what we do not know never turns green.
 const (
-	Unknown Level = iota
-	Good
+	Good Level = iota - 1
+	Unknown
 	Warning
 	Bad
 )
 
-func (l Level) String() string { return [...]string{"Unknown", "OK", "Warning", "Problem"}[l] }
-
-// weight puts unknown between good and warning.
-func (l Level) weight() int { return [...]int{1, 0, 2, 3}[l] }
+func (l Level) String() string { return [...]string{"OK", "Unknown", "Warning", "Problem"}[l+1] }
 
 // Result is one row of the report.
 type Result struct {
@@ -49,7 +46,7 @@ func Worst(results []Result) Level {
 	if len(results) == 0 {
 		return Unknown
 	}
-	return slices.MaxFunc(results, func(a, b Result) int { return cmp.Compare(a.Level.weight(), b.Level.weight()) }).Level
+	return slices.MaxFunc(results, func(a, b Result) int { return cmp.Compare(a.Level, b.Level) }).Level
 }
 
 // Write prints the report.
@@ -125,12 +122,6 @@ type Plan struct {
 // Sleep is how long Windows waits before it sleeps when plugged in. Zero is never.
 type Sleep struct{ Standby, Hibernate time.Duration }
 
-// Soundcard is the installation of Dante Virtual Soundcard.
-type Soundcard struct {
-	Version string
-	Stopped []string // services that should run but do not
-}
-
 // Facts is everything we read on the PC.
 type Facts struct {
 	Medium      Fact[Medium]
@@ -148,7 +139,7 @@ type Facts struct {
 	CPULimit Fact[float64] // how fast the processor can run now, in percent
 	Throttle Fact[bool]    // Windows limits network traffic while audio plays
 
-	Soundcard Fact[Soundcard]
+	Soundcard Fact[[]string] // services of Dante Virtual Soundcard that do not run
 	Network   Fact[dante.Snapshot]
 }
 
@@ -230,6 +221,14 @@ func Judge(f Facts) []Result {
 	return slices.Concat(judgeAdapter(f), judgeWindows(f), judgeDante(f))
 }
 
+// warnIf is the usual rule: a warning with advice, or fine.
+func warnIf(warn bool, fine, found, advice string) (Level, string, string) {
+	if warn {
+		return Warning, found, advice
+	}
+	return Good, fine, ""
+}
+
 func judgeAdapter(f Facts) []Result {
 	return group("Network adapter",
 		judge("Adapter type", "Dante Virtual Soundcard needs a wired Ethernet connection.",
@@ -259,27 +258,19 @@ func judgeAdapter(f Facts) []Result {
 			}),
 		judge("IP subnet", "Each network adapter needs its own subnet. This checks whether another active adapter overlaps with it.",
 			f.Address, func(a Address) (Level, string, string) {
-				if len(a.Shared) > 0 {
-					return Warning, a.Subnet.String() + ", overlaps with: " + strings.Join(a.Shared, ", "),
-						"Overlapping subnets cause problems for Dante. Move the other adapter to another subnet, or disable it."
-				}
-				return Good, a.Subnet.String() + ", no overlap with other adapters", ""
+				return warnIf(len(a.Shared) > 0, a.Subnet.String()+", no overlap with other adapters",
+					a.Subnet.String()+", overlaps with: "+strings.Join(a.Shared, ", "),
+					"Overlapping subnets cause problems for Dante. Move the other adapter to another subnet, or disable it.")
 			}),
 		judge("Driver", "Network drivers come in two kinds: classic NDIS drivers and newer NetAdapterCx drivers. In our own test a NetAdapterCx driver delivered audio late when the processor was busy.",
 			f.Driver, func(d Driver) (Level, string, string) {
 				found := fmt.Sprintf("%s %s (%s)", d.File, d.Version, cmp.Or(d.Provider, "unknown maker"))
-				if d.Cx {
-					return Warning, found + ", NetAdapterCx driver",
-						"In our test this kind of driver delivered audio late on a busy PC. Install the classic NDIS driver from the adapter's maker." + offAir
-				}
-				return Good, found + ", NDIS driver", ""
+				return warnIf(d.Cx, found+", NDIS driver", found+", NetAdapterCx driver",
+					"In our test this kind of driver delivered audio late on a busy PC. Install the classic NDIS driver from the adapter's maker."+offAir)
 			}),
 		judge("Flow Control", "Lets the switch or the PC pause traffic for a moment. Audinate names it as a common cause of late audio.",
 			f.FlowControl, func(s Setting) (Level, string, string) {
-				if s.Value != "0" {
-					return Warning, "Enabled", "Set \"" + s.Name + "\" to Disabled" + advancedTab
-				}
-				return Good, "Disabled", ""
+				return warnIf(s.Value != "0", "Disabled", "Enabled", "Set \""+s.Name+"\" to Disabled"+advancedTab)
 			}),
 		judge("Power-saving options", "Options such as Energy-Efficient Ethernet, Green Ethernet and Gigabit Lite save power by pausing or slowing the network connection. Audinate links Energy-Efficient Ethernet to dropouts.",
 			f.Savings, func(all []Setting) (Level, string, string) {
@@ -292,30 +283,21 @@ func judgeAdapter(f Facts) []Result {
 						on = append(on, s.Name)
 					}
 				}
-				if len(on) > 0 {
-					return Warning, "Enabled: " + strings.Join(on, ", "), "Set each of these to Disabled" + advancedTab
-				}
-				return Good, "Disabled", ""
+				return warnIf(len(on) > 0, "Disabled", "Enabled: "+strings.Join(on, ", "), "Set each of these to Disabled"+advancedTab)
 			}),
 		judge("Power Management", "Windows can switch off a network adapter to save power. Audinate advises against this for Dante. Not every adapter has this tab.",
 			f.PowerOff, func(allowed bool) (Level, string, string) {
-				if allowed {
-					return Warning, "Windows can turn off this adapter to save power",
-						"In Device Manager (devmgmt.msc), open the adapter's Power Management tab and clear \"Allow the computer to turn off this device to save power\"." + offAir
-				}
-				return Good, "Windows cannot turn off this adapter to save power", ""
+				return warnIf(allowed, "Windows cannot turn off this adapter to save power", "Windows can turn off this adapter to save power",
+					"In Device Manager (devmgmt.msc), open the adapter's Power Management tab and clear \"Allow the computer to turn off this device to save power\"."+offAir)
 			}),
 		judge("Packet errors", "Counts packets that this adapter discarded or that had errors, sent and received.",
 			f.Drops, func(d Drops) (Level, string, string) {
 				found := fmt.Sprintf("%d discarded, %d with errors since the adapter started", d.Discards, d.Errors)
-				switch {
-				case d.New > 0:
+				if d.New > 0 {
 					return Warning, fmt.Sprintf("%s, %d during this check", found, d.New),
 						"Check the cable, the switch port and the driver. If packets are discarded, a higher Receive Buffers value can help."
-				case d.Discards+d.Errors > 0:
-					return Warning, found, "Run the check again later to see if these counts rise."
 				}
-				return Good, found, ""
+				return warnIf(d.Discards+d.Errors > 0, found, found, "Run the check again later to see if these counts rise.")
 			}),
 	)
 }
@@ -325,10 +307,7 @@ func judgeWindows(f Facts) []Result {
 		judge("Power plan", "The minimum processor state sets how far Windows can slow down the processor when the PC is plugged in. This is not the Power mode in Settings.",
 			f.Plan, func(p Plan) (Level, string, string) {
 				found := fmt.Sprintf("%s, minimum processor state %d%%", cmp.Or(p.Name, "Unnamed plan"), p.Minimum)
-				if p.Minimum < 100 {
-					return Warning, found, "In " + powerOptions + ", choose High performance, or set Minimum processor state to 100%."
-				}
-				return Good, found, ""
+				return warnIf(p.Minimum < 100, found, found, "In "+powerOptions+", choose High performance, or set Minimum processor state to 100%.")
 			}),
 		judge("Sleep", "Checks the sleep and hibernate timers for when the PC is plugged in.",
 			f.Sleep, func(s Sleep) (Level, string, string) {
@@ -339,32 +318,22 @@ func judgeWindows(f Facts) []Result {
 				if s.Hibernate > 0 {
 					after = append(after, "Hibernate after "+Duration(s.Hibernate))
 				}
-				if len(after) > 0 {
-					return Warning, strings.Join(after, ", "), "Dante stops when the PC sleeps. In " + powerOptions + ", set Sleep after and Hibernate after to Never."
-				}
-				return Good, "Never", ""
+				return warnIf(len(after) > 0, "Never", strings.Join(after, ", "),
+					"Dante stops when the PC sleeps. In "+powerOptions+", set Sleep after and Hibernate after to Never.")
 			}),
 		judge("Fast startup", "With fast startup, Windows does not start completely fresh after a shutdown. Audinate says this can interfere with Dante's clock.",
 			f.FastBoot, func(on bool) (Level, string, string) {
-				if on {
-					return Warning, "On", "In " + powerOptions + ", open \"Choose what the power buttons do\", then \"Change settings that are currently unavailable\", and clear \"Turn on fast startup\"."
-				}
-				return Good, "Off", ""
+				return warnIf(on, "Off", "On",
+					"In "+powerOptions+", open \"Choose what the power buttons do\", then \"Change settings that are currently unavailable\", and clear \"Turn on fast startup\".")
 			}),
 		judge("Processor performance limit", "How much of its rated speed the processor can reach now, according to Windows. Below 100% usually means a power or heat limit in the PC itself.",
 			f.CPULimit, func(limit float64) (Level, string, string) {
-				if limit < 99.5 {
-					return Warning, fmt.Sprintf("Limited to %.0f%%", limit),
-						"The PC has less headroom than its processor suggests. Run the stress test to check Dante under load."
-				}
-				return Good, "No limit", ""
+				return warnIf(limit < 99.5, "No limit", fmt.Sprintf("Limited to %.0f%%", limit),
+					"The PC has less headroom than its processor suggests. Run the stress test to check Dante under load.")
 			}),
 		judge("Network throttling", "Windows can limit network traffic while a program plays audio. That can delay Dante audio.",
 			f.Throttle, func(on bool) (Level, string, string) {
-				if on {
-					return Warning, "On", "Dante Virtual Soundcard offers to manage network throttling. Accept that, then restart the PC."
-				}
-				return Good, "Off", ""
+				return warnIf(on, "Off", "On", "Dante Virtual Soundcard offers to manage network throttling. Accept that, then restart the PC.")
 			}),
 	)
 }
@@ -375,12 +344,11 @@ func judgeDante(f Facts) []Result {
 	devices.Live, latency.Live, latency.Flows = true, true, f.Network.Value.Flows
 	return group("Dante",
 		judge("Dante Virtual Soundcard", "Checks whether the services dvs.manager and DanteDiscovery are running. It does not check whether audio is playing.",
-			f.Soundcard, func(s Soundcard) (Level, string, string) {
-				found := "Version " + cmp.Or(s.Version, "unknown")
-				if len(s.Stopped) > 0 {
-					return Bad, found + ", not running: " + strings.Join(s.Stopped, ", "), "Start the listed services in Services (services.msc) or restart the PC."
+			f.Soundcard, func(stopped []string) (Level, string, string) {
+				if len(stopped) > 0 {
+					return Bad, "Not running: " + strings.Join(stopped, ", "), "Start the listed services in Services (services.msc) or restart the PC."
 				}
-				return Good, found + ", services running", ""
+				return Good, "Services running", ""
 			}),
 		devices, latency,
 	)
@@ -394,10 +362,6 @@ func group(name string, results ...Result) []Result {
 }
 
 func judgeDevices(s dante.Snapshot) (Level, string, string) {
-	if len(s.Devices) == 0 && len(s.FewMessages) == 0 {
-		return Unknown, "No other Dante devices heard",
-			"If other devices are on, check the cable and whether the switch passes multicast."
-	}
 	var outside []string
 	worst := dante.Device{Received: 100}
 	for _, d := range s.Devices {
@@ -415,6 +379,10 @@ func judgeDevices(s dante.Snapshot) (Level, string, string) {
 			"All Dante devices must be in the same subnet. Let every device obtain its IP address automatically."
 	case worst.Received < 90:
 		return Warning, found, "Messages from " + worst.Name + " seem to get lost. Check the cable and the switch."
+	case s.ListenFailed:
+		return Unknown, s.Missing, ""
+	case len(s.Devices) == 0 && len(s.FewMessages) == 0:
+		return Unknown, "No other Dante devices heard", "If other devices are on, check the cable and whether the switch passes multicast."
 	case len(s.FewMessages) > 0:
 		return Unknown, "Too few recent status messages from " + strings.Join(s.FewMessages, ", "), ""
 	}
@@ -422,78 +390,78 @@ func judgeDevices(s dante.Snapshot) (Level, string, string) {
 }
 
 // Timing judges new late packets, and how much of the latency setting was used, in percent.
-func Timing(late uint32, share float64) Level {
+// Problems count even if the measurement is not complete, but then it is never good.
+func Timing(late uint32, used float64, complete bool) Level {
 	switch {
-	case late > 0 || share >= 100:
+	case late > 0 || used >= 100:
 		return Bad
-	case share >= 50:
+	case used >= 50:
 		return Warning
+	case !complete:
+		return Unknown
 	}
 	return Good
 }
 
-func judgeLatency(s dante.Snapshot) (Level, string, string) {
-	if s.Heard.IsZero() {
-		return Unknown, "No Dante status messages heard from this PC", ""
-	}
-	if !s.Up {
-		return Bad, "No recent Dante status messages heard from this PC", "Restart the service dvs.manager if needed."
-	}
-	if len(s.Flows) == 0 {
-		return Unknown, "No audio flows detected for this PC", ""
-	}
-	var late, total uint32
-	missing := !s.Complete
-	for _, f := range s.Flows {
+func newLate(flows []dante.Flow) (late uint32) {
+	for _, f := range flows {
 		late += f.NewLate
-		if f.Counted {
-			total += f.Late
-		} else {
-			missing = true
-		}
 	}
-	peak, share := highest(s.Flows)
-	found := count(len(s.Flows), "flow", "flows") + ", " + timingText(peak, share, late, missing)
-	if !s.Complete {
-		found += " (some flows from this PC may be missing)"
-	}
-	switch timing := Timing(late, share.Value); {
-	case timing == Bad:
-		return Bad, found, "Late packets were reported or latency reached the limit. Audio may drop out."
-	case timing == Warning:
-		return Warning, found, "At most half of the latency setting is left as headroom."
-	case total > 0:
-		return Warning, found, "The counters show " + count(int(total), "late packet", "late packets") + ". Click Start watch, or use --duration 5h, to see if the number rises."
-	case !share.Known:
-		return Unknown, found, share.Why
-	case missing:
-		return Unknown, found, ""
-	}
-	return Good, found, ""
+	return late
 }
 
-// highest returns the latency of the flow with the least headroom, and its share of the latency
-// setting, in percent. If a setting is not known, it returns the highest latency of all.
-func highest(flows []dante.Flow) (peak time.Duration, share Fact[float64]) {
-	var absolute time.Duration
-	unknown := false
-	for _, f := range flows {
-		absolute = max(absolute, f.Peak)
+// judgeFlows judges the flows of this PC.
+func judgeFlows(s dante.Snapshot) (level Level, found, advice string) {
+	var worst dante.Flow
+	var unset time.Duration // the peak of the flows with an unknown setting
+	for _, f := range s.Flows {
 		if f.Limit == 0 {
-			unknown = unknown || f.Peak > 0
-		} else if part := 100 * float64(f.Peak) / float64(f.Limit); part > share.Value {
-			peak, share.Value = f.Peak, part
+			unset = max(unset, f.Peak)
+		} else if f.Used() > worst.Used() {
+			worst = f
 		}
 	}
-	switch {
-	case absolute == 0:
-		share.Why = "No latency measured yet."
-	case unknown:
-		peak, share.Why = absolute, "The latency setting could not be read."
-	default:
-		share.Known = true
+	late := newLate(s.Flows)
+	if worst.Peak > 0 { // rounded down, so the number fits the color
+		found = fmt.Sprintf("up to %d%% of the latency setting (%s), ", int(worst.Used()), Milliseconds(worst.Peak))
 	}
-	return peak, share
+	if unset > 0 {
+		found += "up to " + Milliseconds(unset) + " with an unknown setting, "
+	}
+	found = Sentence(cmp.Or(found, "latency unknown, ") + count(int(late), "new late packet", "new late packets") + " reported")
+	switch level = Timing(late, worst.Used(), s.Missing == ""); level {
+	case Bad:
+		advice = "Late packets were reported or latency reached the limit. Audio may drop out."
+	case Warning:
+		advice = "At most half of the latency setting is left as headroom."
+	}
+	return level, found, advice
+}
+
+// explain adds what is missing to the advice.
+func explain(advice, missing string) string {
+	if missing == "" {
+		return advice
+	}
+	return strings.TrimSpace(advice + " " + missing + ".")
+}
+
+func judgeLatency(s dante.Snapshot) (Level, string, string) {
+	switch {
+	case !s.ListenFailed && !s.Heard.IsZero() && !s.Up:
+		return Bad, s.Missing, "Restart the service dvs.manager if needed."
+	case len(s.Flows) == 0:
+		return Unknown, s.Missing, ""
+	}
+	level, found, advice := judgeFlows(s)
+	var earlier uint32
+	for _, f := range s.Flows {
+		earlier += f.Late // also after an interruption
+	}
+	if level < Warning && earlier > 0 {
+		level, advice = Warning, "The counters show "+count(int(earlier), "late packet", "late packets")+". Click Start watch, or use --duration 5h, to see if the number rises."
+	}
+	return level, count(len(s.Flows), "flow", "flows") + ". " + found, explain(advice, s.Missing)
 }
 
 // Milliseconds writes a short time, such as "2.1 ms".
@@ -504,23 +472,6 @@ func Milliseconds(d time.Duration) string {
 // Duration writes a long time, such as "1 h 30 min".
 func Duration(d time.Duration) string {
 	return strings.NewReplacer("h0m0s", " h", "m0s", " min", "h", " h ", "m", " min ", "s", " s").Replace(d.Round(time.Second).String())
-}
-
-func timingText(peak time.Duration, share Fact[float64], late uint32, missing bool) string {
-	text := "peak latency unknown"
-	if share.Known {
-		text = fmt.Sprintf("up to %d%% of the latency setting (%s)", int(share.Value), Milliseconds(peak)) // rounded down, so the number fits the color
-	} else if peak > 0 {
-		text = "peak latency " + Milliseconds(peak)
-	}
-	if missing && late == 0 {
-		return text + ", new late packets unknown"
-	}
-	news := count(int(late), "new late packet", "new late packets")
-	if missing {
-		news = "at least " + news
-	}
-	return text + ", " + news
 }
 
 func count(n int, one, more string) string {

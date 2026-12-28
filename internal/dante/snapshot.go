@@ -18,18 +18,25 @@ type Flow struct {
 	Number           int    // at the receiver, from 1
 	Receiver, Sender string
 	Latency          time.Duration // last measurement
-	LatencyAt        time.Time
-	Peak             time.Duration // highest since we listen
+	Peak             time.Duration // highest since Restart
 	PeakAt           time.Time
 	Limit            time.Duration // the latency setting; 0 is unknown
 	Late             uint32        // late packets, counted by the receiver
-	Counted          bool          // Late is recent
-	NewLate          uint32        // late packets since we listen
+	NewLate          uint32        // the same, since Restart
+	Counted          bool          // the counts are recent, without interruptions
 }
 
 // Name tells flows apart: two devices often share more than one.
 func (f Flow) Name() string {
 	return fmt.Sprintf("%s to %s, flow %d", f.Sender, f.Receiver, f.Number)
+}
+
+// Used returns how much of the latency setting was used, in percent.
+func (f Flow) Used() float64 {
+	if f.Limit <= 0 {
+		return 0
+	}
+	return 100 * float64(f.Peak) / float64(f.Limit)
 }
 
 // Device is another Dante device that this PC can hear.
@@ -43,25 +50,23 @@ type Device struct {
 
 // Snapshot is what we know at one moment.
 type Snapshot struct {
-	Heard       time.Time // last message from Dante on this PC; zero without Dante
-	Up          bool      // that was recent
-	Complete    bool      // all flows from this PC are recognized
-	Flows       []Flow    // to or from this PC
-	Others      []Flow    // all other flows
-	Devices     []Device
-	FewMessages []string // devices that we know by name but hardly hear
+	ListenFailed bool      // Missing says why
+	Heard        time.Time // last message from Dante on this PC; zero without Dante
+	Up           bool      // that was recent
+	Flows        []Flow    // to or from this PC
+	Missing      string    // why Flows does not tell everything; empty if it does
+	Others       []Flow    // all other flows
+	Devices      []Device
+	FewMessages  []string // devices that we know by name but hardly hear
 }
 
-// Snapshot returns the current state, or why listening fails.
-func (n *Network) Snapshot() (Snapshot, error) { return n.snapshot(time.Now()) }
+// Snapshot returns the current state. What was measured stays, also if listening fails now.
+func (n *Network) Snapshot() Snapshot { return n.snapshot(time.Now()) }
 
-func (n *Network) snapshot(now time.Time) (Snapshot, error) {
+func (n *Network) snapshot(now time.Time) Snapshot {
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	if n.problem != nil {
-		return Snapshot{}, fmt.Errorf("cannot listen: %w", n.problem)
-	}
-	var s Snapshot
+	s := Snapshot{ListenFailed: n.problem != nil}
 	names := map[string]string{}
 	for _, name := range slices.Sorted(maps.Keys(n.announced)) {
 		a := n.announced[name]
@@ -70,10 +75,7 @@ func (n *Network) snapshot(now time.Time) (Snapshot, error) {
 			s.FewMessages = append(s.FewMessages, a.name)
 		}
 	}
-	own := names[n.id]
-	if d := n.devices[n.id]; d != nil {
-		s.Heard, s.Up, s.Complete = d.heard, now.Sub(d.heard) < Gone, own != ""
-	}
+	own, hidden := names[n.id], false
 	label := func(id string) string { return cmp.Or(names[id], id) }
 	ids := slices.SortedFunc(maps.Keys(n.devices), func(a, b string) int {
 		return cmp.Or(cmp.Compare(label(a), label(b)), cmp.Compare(a, b))
@@ -90,30 +92,64 @@ func (n *Network) snapshot(now time.Time) (Snapshot, error) {
 				s.FewMessages = append(s.FewMessages, o.Name)
 			}
 		}
-		for _, slot := range slices.Sorted(maps.Keys(d.flows)) {
+		for slot := range d.flows {
 			f := d.snapshotFlow(now, id, label(id), slot)
 			switch {
-			case f.Peak == 0 && f.Late == 0 && f.NewLate == 0: // a slot that was never used
+			case d.flows[slot].latencyAt.IsZero() && f.Late == 0 && f.NewLate == 0: // a slot that was never used
 			case id == n.id || own != "" && strings.EqualFold(f.Sender, own):
 				s.Flows = append(s.Flows, f)
 			default:
 				s.Others = append(s.Others, f)
-				s.Complete = s.Complete && !d.mayHide(f, own)
+				hidden = hidden || d.mayHide(f, own)
 			}
 		}
 	}
-	return s, nil
+	if d := n.devices[n.id]; d != nil {
+		s.Heard, s.Up = d.heard, n.problem == nil && now.Sub(d.heard) < Gone
+	}
+	s.Missing = n.missing(s, own == "" || hidden)
+	return s
+}
+
+// missing explains why the measurement of the flows is not complete.
+func (n *Network) missing(s Snapshot, hidden bool) string {
+	switch {
+	case s.ListenFailed:
+		return "Cannot listen: " + n.problem.Error()
+	case s.Heard.IsZero():
+		return "No Dante status messages heard from this PC"
+	case !s.Up:
+		return "No recent Dante status messages heard from this PC"
+	case len(s.Flows) == 0:
+		return "No audio flows detected for this PC"
+	case n.devices[n.id].interrupted:
+		return "The measurement of this PC was interrupted"
+	case hidden:
+		return "Some flows from this PC may be missing"
+	}
+	for _, f := range s.Flows {
+		switch {
+		case !f.Counted:
+			return "No complete count of late packets for " + f.Name()
+		case f.Peak == 0:
+			return "No latency measured for " + f.Name()
+		case f.Limit == 0:
+			return "The latency setting could not be read for " + f.Name()
+		}
+	}
+	return ""
 }
 
 func (d *device) snapshotFlow(now time.Time, id, name string, slot int) Flow {
-	const latencyStale, lateStale = 10 * time.Second, 20 * time.Second // some devices send the counters less often
+	const latencyStale = 10 * time.Second
 	f := d.flows[slot]
 	out := Flow{
 		Key: fmt.Sprintf("%s %d", id, slot), Number: slot + 1, Receiver: name, Sender: UnknownSender,
-		Peak: f.peak, PeakAt: f.peakAt, Late: f.late, Counted: now.Sub(d.heard) < Gone && now.Sub(f.lateAt) < lateStale, NewLate: f.newLate,
+		Peak: f.peak, PeakAt: f.peakAt, Late: f.late, NewLate: f.newLate,
+		Counted: !d.interrupted && now.Sub(d.heard) < Gone && now.Sub(f.lateAt) < lateStale,
 	}
 	if now.Sub(f.latencyAt) < latencyStale {
-		out.Latency, out.LatencyAt = f.latency, f.latencyAt
+		out.Latency = f.latency
 	}
 	if d.setup != nil {
 		sender, limit := d.setup.source(slot, d.slots)
@@ -124,6 +160,6 @@ func (d *device) snapshotFlow(now time.Time, id, name string, slot int) Flow {
 
 // mayHide is true if a flow without a known sender may come from the device with this name.
 func (d *device) mayHide(f Flow, name string) bool {
-	return f.Sender == UnknownSender && (f.Peak > 0 || f.NewLate > 0) &&
+	return f.Sender == UnknownSender && (!f.PeakAt.IsZero() || f.NewLate > 0) &&
 		(d.setup == nil || slices.ContainsFunc(d.setup.senders, func(s string) bool { return strings.EqualFold(s, name) }))
 }

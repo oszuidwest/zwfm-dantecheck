@@ -31,7 +31,7 @@ func (n *Network) discover(ctx context.Context) {
 		if err := n.ask(ctx, min(wait, 3*time.Second)); err != nil {
 			wait = time.Second // the adapter may be back soon
 		}
-		sleep(ctx, wait)
+		Sleep(ctx, wait)
 	}
 }
 

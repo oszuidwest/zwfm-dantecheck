@@ -21,7 +21,8 @@ const (
 	readEvery   = 10 * time.Second // per device
 	retryAfter  = 5 * time.Second
 	checkEvery  = 5 * time.Second
-	maxSilence  = time.Minute // then join the group again: a switch may have stopped sending
+	lateStale   = 20 * time.Second // some devices send the count of late packets less often
+	maxSilence  = time.Minute      // then join the group again: a switch may have stopped sending
 	maxDatagram = 65535
 	maxDevices  = 200 // strange messages must not fill the memory
 )
@@ -53,13 +54,14 @@ type Network struct {
 
 type device struct {
 	addr             netip.Addr
-	heard            time.Time
-	sequence         sequence
+	heard            time.Time // last heartbeat
+	last             uint16    // its number
+	interrupted      bool      // something was gone for too long since the last Restart
 	received, missed int
-	slots            int
-	flows            map[int]*flow // by slot
-	setup            *setup        // nil until it is read
-	asked            time.Time     // start of the last read
+	flows            []flow    // by slot, also the ones it no longer has
+	slots            int       // how many it has now
+	setup            *setup    // nil until it is read
+	asked            time.Time // start of the last read
 }
 
 type flow struct {
@@ -71,35 +73,54 @@ type flow struct {
 
 // NewNetwork prepares to listen on this adapter.
 func NewNetwork(a Adapter, groups Groups) (*Network, error) {
-	id, err := deviceID(a.HardwareAddr)
-	if err != nil {
-		return nil, err
+	mac := []byte(a.HardwareAddr)
+	if len(mac) != 6 {
+		return nil, errors.New("this adapter has no standard MAC address")
 	}
+	id := fmt.Sprintf("%xfffe%x", mac[:3], mac[3:])
 	return &Network{id: id, groups: groups, adapter: a, devices: map[string]*device{}, announced: map[string]*announcement{}}, nil
 }
 
-// Run listens until ctx stops.
-func (n *Network) Run(ctx context.Context) {
+// Start listens until ctx stops, or until the caller calls stop, which waits for the end.
+func (n *Network) Start(ctx context.Context) (stop func()) {
+	ctx, cancel := context.WithCancel(ctx)
 	var wg sync.WaitGroup
 	wg.Go(func() { n.discover(ctx) })
 	wg.Go(func() {
-		for sleep(ctx, time.Second) {
+		for Sleep(ctx, time.Second) {
 			n.readDevices(ctx)
 		}
 	})
-	for ctx.Err() == nil {
-		if err := n.listen(ctx); err != nil && ctx.Err() == nil {
-			n.set(func() { n.problem = err })
-			sleep(ctx, retryAfter)
+	wg.Go(func() {
+		for ctx.Err() == nil {
+			if err := n.listen(ctx); err != nil && ctx.Err() == nil {
+				n.fail(err)
+				Sleep(ctx, retryAfter)
+			}
 		}
-	}
-	wg.Wait()
+	})
+	return func() { cancel(); wg.Wait() }
 }
 
-func (n *Network) set(change func()) {
+// Restart begins a new measurement. What we know about the devices stays.
+func (n *Network) Restart() {
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	change()
+	for _, d := range n.devices {
+		d.interrupted = n.problem != nil
+		for i := range d.flows {
+			d.flows[i].peak, d.flows[i].newLate = 0, 0
+		}
+	}
+}
+
+func (n *Network) fail(err error) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.problem = err
+	for _, d := range n.devices {
+		d.interrupted = true
+	}
 }
 
 func (n *Network) currentAdapter() Adapter {
@@ -125,7 +146,9 @@ func (n *Network) listen(ctx context.Context) error {
 		return fmt.Errorf("join %s: %w", group.Addr(), err)
 	}
 	_ = conn.SetReadBuffer(1 << 20)
-	n.set(func() { n.adapter, n.problem = adapter, nil })
+	n.mu.Lock()
+	n.adapter, n.problem = adapter, nil
+	n.mu.Unlock()
 
 	buf := make([]byte, maxDatagram)
 	heard, checked := time.Now(), time.Now()
@@ -172,28 +195,30 @@ func (n *Network) receive(now time.Time, from netip.Addr, h *heartbeat) {
 		if len(n.devices) >= maxDevices && h.id != n.id {
 			return
 		}
-		d = &device{flows: map[int]*flow{}}
+		d = &device{}
 		n.devices[h.id] = d
 	}
-	missed, fresh := d.sequence.next(h.sequence, now)
+	missed, fresh := d.next(h.sequence, now)
 	if !fresh {
 		return
 	}
-	d.addr, d.heard = from, now
+	d.addr = from
 	d.received++
 	d.missed += missed
 	if h.slots > 0 {
 		d.slots = h.slots
+		d.flows = append(d.flows, make([]flow, max(0, d.slots-len(d.flows)))...)
 	}
 	for slot, latency := range h.latency {
-		f := d.flow(slot)
+		f := &d.flows[slot]
 		f.latency, f.latencyAt = latency, now
 		if latency > f.peak {
 			f.peak, f.peakAt = latency, now
 		}
 	}
 	for slot, late := range h.late {
-		f := d.flow(slot)
+		f := &d.flows[slot]
+		d.interrupted = d.interrupted || !f.lateAt.IsZero() && now.Sub(f.lateAt) >= lateStale
 		switch {
 		case f.lateAt.IsZero(): // the first count is where we start
 		case late < f.late: // the receiver restarted and counts from zero
@@ -203,15 +228,6 @@ func (n *Network) receive(now time.Time, from netip.Addr, h *heartbeat) {
 		}
 		f.late, f.lateAt = late, now
 	}
-}
-
-func (d *device) flow(slot int) *flow {
-	f := d.flows[slot]
-	if f == nil {
-		f = &flow{}
-		d.flows[slot] = f
-	}
-	return f
 }
 
 // readDevices reads the setup of every device that is due, all at the same time.
@@ -229,19 +245,19 @@ func (n *Network) readDevices(ctx context.Context) {
 		to, version := netip.AddrPortFrom(d.addr, a.port), a.version
 		wg.Go(func() {
 			s, err := readSetup(ctx, from.IP, to, version)
-			n.set(func() {
-				if err == nil || d.setup == nil { // a busy PC can miss an answer
-					d.setup = s
-				}
-			})
+			n.mu.Lock()
+			defer n.mu.Unlock()
+			if err == nil || d.setup == nil { // a busy PC can miss an answer
+				d.setup = s
+			}
 		})
 	}
 	n.mu.Unlock()
 	wg.Wait()
 }
 
-// sleep waits, and reports whether the time passed before ctx stopped.
-func sleep(ctx context.Context, d time.Duration) bool {
+// Sleep waits, and reports whether the time passed before ctx stopped.
+func Sleep(ctx context.Context, d time.Duration) bool {
 	select {
 	case <-ctx.Done():
 		return false

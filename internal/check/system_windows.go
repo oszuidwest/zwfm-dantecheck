@@ -32,11 +32,6 @@ const (
 	mediaPath   = `SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile`
 )
 
-var uninstallPaths = []string{
-	`SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall`,
-	`SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall`,
-}
-
 // savings are the power-saving options that work while the cable is connected. For all of them, 0
 // is off. They come from real adapters and from the driver files that ship with Windows. The name
 // here is for drivers that have none of their own. A star means that Windows defines the value.
@@ -62,11 +57,15 @@ var savings = []struct{ value, name string }{
 // Collect reads the facts of this PC. It opens everything for reading only.
 func Collect(a dante.Adapter) Facts {
 	f := Facts{
-		Plan: From(readPlan()), CPULimit: From(readCPULimit()), Soundcard: From(readSoundcard()),
-		Sleep: From(readSleep()), FastBoot: From(readFastBoot()), Throttle: From(readThrottle(registry.LOCAL_MACHINE, mediaPath)),
-		Drops: From(readDrops(a.Interface)), Address: From(readAddress(a)),
+		CPULimit: From(readCPULimit()), Soundcard: From(readSoundcard()),
+		Throttle: From(readThrottle(registry.LOCAL_MACHINE, mediaPath)), Drops: From(readDrops(a.Interface)), Address: From(readAddress(a)),
 	}
-	row, key, err := openAdapter(a.Interface)
+	f.readPower()
+	var key registry.Key
+	row, err := readRow(a.Interface)
+	if err == nil {
+		key, err = adapterKey(row.InterfaceGuid.String())
+	}
 	if err != nil {
 		why := err.Error()
 		f.Medium.Why, f.Driver.Why, f.Speed.Why, f.Savings.Why, f.PowerOff.Why, f.FlowControl.Why = why, why, why, why, why, why
@@ -94,15 +93,6 @@ func readRow(ifi net.Interface) (*windows.MibIfRow2, error) {
 	return &row, nil
 }
 
-func openAdapter(ifi net.Interface) (*windows.MibIfRow2, registry.Key, error) {
-	row, err := readRow(ifi)
-	if err != nil {
-		return nil, 0, err
-	}
-	key, err := adapterKey(row.InterfaceGuid.String())
-	return row, key, err
-}
-
 func readDrops(ifi net.Interface) (Drops, error) {
 	row, err := readRow(ifi)
 	if err != nil {
@@ -124,13 +114,8 @@ func readMedium(row *windows.MibIfRow2, key registry.Key) (Medium, error) {
 	if err != nil {
 		return 0, fmt.Errorf("read the device ID of the adapter: %w", err)
 	}
-	switch bus, _, _ := strings.Cut(device, `\`); strings.ToUpper(bus) {
-	case "PCI":
-		return Wired, nil
-	case "USB":
-		return USB, nil
-	}
-	return Virtual, nil
+	bus, _, _ := strings.Cut(device, `\`)
+	return map[string]Medium{"PCI": Wired, "USB": USB}[strings.ToUpper(bus)], nil // anything else is Virtual
 }
 
 // readPowerOff reads whether Windows can turn off the adapter. Without a value it can.
@@ -157,14 +142,9 @@ func readFlowControl(key registry.Key) (Setting, error) {
 // readSetting reads a setting of the Advanced tab, with the name shown there, which is in the
 // language of Windows. If the driver has no name for it, name is used.
 func readSetting(adapter registry.Key, value, name string) Setting {
-	s := Setting{Name: name}
-	s.Value, _, _ = adapter.GetStringValue(value)
-	if k, err := registry.OpenKey(adapter, `Ndi\params\`+value, registry.QUERY_VALUE); err == nil {
-		defer func() { _ = k.Close() }()
-		shown, _, _ := k.GetStringValue("ParamDesc")
-		s.Name = cmp.Or(shown, name)
-	}
-	return s
+	v, _, _ := adapter.GetStringValue(value)
+	shown, _ := readValue(adapter, `Ndi\params\`+value, "ParamDesc", registry.Key.GetStringValue)
+	return Setting{cmp.Or(shown, name), v}
 }
 
 // adapterKey opens the registry key with the settings of the adapter.
@@ -199,11 +179,11 @@ func readDriver(adapter registry.Key) (Driver, error) {
 	if err != nil {
 		return Driver{}, fmt.Errorf("read the device ID of the adapter: %w", err)
 	}
-	service, err := readString(enumPath+device, "Service")
+	service, err := readValue(registry.LOCAL_MACHINE, enumPath+device, "Service", registry.Key.GetStringValue)
 	if err != nil {
 		return Driver{}, err
 	}
-	image, err := readString(servicePath+service, "ImagePath")
+	image, err := readValue(registry.LOCAL_MACHINE, servicePath+service, "ImagePath", registry.Key.GetStringValue)
 	if err != nil {
 		return Driver{}, err
 	}
@@ -219,17 +199,22 @@ func readDriver(adapter registry.Key) (Driver, error) {
 	return d, nil
 }
 
-func readString(path, name string) (string, error) {
-	k, err := registry.OpenKey(registry.LOCAL_MACHINE, path, registry.QUERY_VALUE)
-	if err != nil {
-		return "", fmt.Errorf("read the registry, %s: %w", name, err)
+var errNoValue = errors.New("the setting was not found")
+
+// readValue reads one value of a key with get. Without that value, the error is errNoValue.
+func readValue[T any](root registry.Key, path, name string, get func(registry.Key, string) (T, uint32, error)) (v T, err error) {
+	k, err := registry.OpenKey(root, path, registry.QUERY_VALUE)
+	if err == nil {
+		v, _, err = get(k, name)
+		_ = k.Close()
+		if errors.Is(err, registry.ErrNotExist) {
+			err = errNoValue
+		}
 	}
-	defer func() { _ = k.Close() }()
-	v, _, err := k.GetStringValue(name)
 	if err != nil {
-		return "", fmt.Errorf("read the registry, %s: %w", name, err)
+		err = fmt.Errorf("read the registry, %s: %w", name, err)
 	}
-	return v, nil
+	return v, err
 }
 
 // imagePath turns the location that Windows stores for a driver into a normal path.
@@ -282,23 +267,10 @@ var (
 	hibernateAfter = windows.GUID{Data1: 0x9d7815a6, Data2: 0x7ee4, Data3: 0x497e, Data4: [8]byte{0x88, 0x88, 0x51, 0x5a, 0x05, 0xf0, 0x23, 0x64}}
 )
 
-// scheme is the active power plan. Call close after use.
-type scheme struct{ id *windows.GUID }
-
-func activeScheme() (scheme, error) {
-	var s scheme
-	if r, _, _ := getActiveScheme.Call(0, uintptr(unsafe.Pointer(&s.id))); r != 0 {
-		return s, fmt.Errorf("read the power plan: %w", syscall.Errno(r))
-	}
-	return s, nil
-}
-
-func (s scheme) close() { _, _ = windows.LocalFree(windows.Handle(unsafe.Pointer(s.id))) }
-
-// value reads a setting for when the PC is plugged in.
-func (s scheme) value(group, setting *windows.GUID) (uint32, error) {
+// readPlan reads a setting of a power plan for when the PC is plugged in.
+func readPlan(id, group, setting *windows.GUID) (uint32, error) {
 	var v uint32
-	r, _, _ := readACValue.Call(0, uintptr(unsafe.Pointer(s.id)), uintptr(unsafe.Pointer(group)),
+	r, _, _ := readACValue.Call(0, uintptr(unsafe.Pointer(id)), uintptr(unsafe.Pointer(group)),
 		uintptr(unsafe.Pointer(setting)), uintptr(unsafe.Pointer(&v)))
 	if r != 0 {
 		return 0, fmt.Errorf("read the power plan: %w", syscall.Errno(r))
@@ -306,46 +278,33 @@ func (s scheme) value(group, setting *windows.GUID) (uint32, error) {
 	return v, nil
 }
 
-func readPlan() (Plan, error) {
-	s, err := activeScheme()
-	if err != nil {
-		return Plan{}, err
+// readPower reads fast startup, the active power plan and the sleep timers of that plan.
+func (f *Facts) readPower() {
+	can, errCan := hibernates()
+	f.FastBoot = From(false, errCan)
+	if can { // otherwise fast startup does nothing
+		v, err := readValue(registry.LOCAL_MACHINE, bootPath, "HiberbootEnabled", registry.Key.GetIntegerValue)
+		f.FastBoot = From(v != 0, err)
 	}
-	defer s.close()
-	var p Plan
-	if p.Minimum, err = s.value(&processorGroup, &processorMin); err != nil {
-		return Plan{}, err
+	var id *windows.GUID
+	if r, _, _ := getActiveScheme.Call(0, uintptr(unsafe.Pointer(&id))); r != 0 {
+		why := "read the power plan: " + syscall.Errno(r).Error()
+		f.Plan.Why, f.Sleep.Why = why, why
+		return
 	}
+	defer func() { _, _ = windows.LocalFree(windows.Handle(unsafe.Pointer(id))) }()
+	minimum, err := readPlan(id, &processorGroup, &processorMin)
 	name := make([]uint16, 256)
 	size := uint32(2 * len(name))
-	if r, _, _ := readName.Call(0, uintptr(unsafe.Pointer(s.id)), 0, 0, uintptr(unsafe.Pointer(&name[0])), uintptr(unsafe.Pointer(&size))); r == 0 {
-		p.Name = windows.UTF16ToString(name)
-	}
-	return p, nil
-}
+	_, _, _ = readName.Call(0, uintptr(unsafe.Pointer(id)), 0, 0, uintptr(unsafe.Pointer(&name[0])), uintptr(unsafe.Pointer(&size))) // can stay empty
+	f.Plan = From(Plan{windows.UTF16ToString(name), minimum}, err)
 
-func readSleep() (Sleep, error) {
-	s, err := activeScheme()
-	if err != nil {
-		return Sleep{}, err
-	}
-	defer s.close()
-	standby, err := s.value(&sleepGroup, &standbyAfter)
-	if err != nil {
-		return Sleep{}, err
-	}
-	hibernate, err := s.value(&sleepGroup, &hibernateAfter)
-	if err != nil {
-		return Sleep{}, err
-	}
-	can, err := hibernates()
-	if err != nil {
-		return Sleep{}, err
-	}
+	standby, err := readPlan(id, &sleepGroup, &standbyAfter)
+	hibernate, errValue := readPlan(id, &sleepGroup, &hibernateAfter)
 	if !can {
 		hibernate = 0 // then this setting does nothing
 	}
-	return Sleep{time.Duration(standby) * time.Second, time.Duration(hibernate) * time.Second}, nil
+	f.Sleep = From(Sleep{time.Duration(standby) * time.Second, time.Duration(hibernate) * time.Second}, cmp.Or(err, errValue, errCan))
 }
 
 var getPwrCapabilities = powrprof.NewProc("GetPwrCapabilities")
@@ -360,40 +319,14 @@ func hibernates() (bool, error) {
 	return capabilities[hiberFilePresent] != 0, nil
 }
 
-// readFastBoot reads whether fast startup is on. It only works with hibernation.
-func readFastBoot() (bool, error) {
-	can, err := hibernates()
-	if err != nil || !can {
-		return false, err
-	}
-	v, found, err := readNumber(registry.LOCAL_MACHINE, bootPath, "HiberbootEnabled")
-	if err == nil && !found {
-		err = errors.New("the setting was not found")
-	}
-	return v != 0, err
-}
-
 // readThrottle reads whether Windows limits network traffic while audio plays. That is the
 // default, also without a value. Only ffffffff turns it off.
 func readThrottle(root registry.Key, path string) (bool, error) {
-	v, found, err := readNumber(root, path, "NetworkThrottlingIndex")
-	return !found || v != 0xffffffff, err
-}
-
-func readNumber(root registry.Key, path, name string) (v uint64, found bool, err error) {
-	k, err := registry.OpenKey(root, path, registry.QUERY_VALUE)
-	if err != nil {
-		return 0, false, fmt.Errorf("read the registry, %s: %w", name, err)
+	v, err := readValue(root, path, "NetworkThrottlingIndex", registry.Key.GetIntegerValue)
+	if errors.Is(err, errNoValue) {
+		return true, nil
 	}
-	defer func() { _ = k.Close() }()
-	v, _, err = k.GetIntegerValue(name)
-	if errors.Is(err, registry.ErrNotExist) {
-		return 0, false, nil
-	}
-	if err != nil {
-		return 0, false, fmt.Errorf("read the registry, %s: %w", name, err)
-	}
-	return v, true, nil
+	return v != 0xffffffff, err
 }
 
 var (
@@ -412,10 +345,7 @@ func readCPULimit() (float64, error) {
 		return 0, failed(r)
 	}
 	defer func() { _, _, _ = pdhClose.Call(query) }()
-	path, err := windows.UTF16PtrFromString(`\Processor Information(_Total)\% Performance Limit`)
-	if err != nil {
-		return 0, err
-	}
+	path := windows.StringToUTF16Ptr(`\Processor Information(_Total)\% Performance Limit`)
 	if r, _, _ := pdhAdd.Call(query, uintptr(unsafe.Pointer(path)), 0, uintptr(unsafe.Pointer(&counter))); r != 0 {
 		return 0, failed(r)
 	}
@@ -441,90 +371,41 @@ func readCPULimit() (float64, error) {
 	return v.number, nil
 }
 
-func readSoundcard() (Soundcard, error) {
+// readSoundcard returns the services of Dante Virtual Soundcard that do not run.
+func readSoundcard() (stopped []string, err error) {
 	manager, err := windows.OpenSCManager(nil, nil, windows.SC_MANAGER_CONNECT)
 	if err != nil {
-		return Soundcard{}, fmt.Errorf("read the services: %w", err)
+		return nil, fmt.Errorf("read the services: %w", err)
 	}
 	defer func() { _ = windows.CloseServiceHandle(manager) }()
-	found := Soundcard{Version: soundcardVersion()}
 	for _, name := range []string{"dvs.manager", "DanteDiscovery"} {
-		running, err := serviceRuns(manager, name)
+		s, err := windows.OpenService(manager, windows.StringToUTF16Ptr(name), windows.SERVICE_QUERY_STATUS)
+		var status windows.SERVICE_STATUS
+		if err == nil {
+			err = windows.QueryServiceStatus(s, &status)
+			_ = windows.CloseServiceHandle(s)
+		}
 		if errors.Is(err, windows.ERROR_SERVICE_DOES_NOT_EXIST) && name == "dvs.manager" {
-			return Soundcard{}, errors.New("not installed")
+			return nil, errors.New("not installed")
 		}
 		if err != nil {
-			return Soundcard{}, fmt.Errorf("read the service %s: %w", name, err)
+			return nil, fmt.Errorf("read the service %s: %w", name, err)
 		}
-		if !running {
-			found.Stopped = append(found.Stopped, name)
-		}
-	}
-	return found, nil
-}
-
-func serviceRuns(manager windows.Handle, name string) (bool, error) {
-	p, err := windows.UTF16PtrFromString(name)
-	if err != nil {
-		return false, err
-	}
-	s, err := windows.OpenService(manager, p, windows.SERVICE_QUERY_STATUS)
-	if err != nil {
-		return false, err
-	}
-	defer func() { _ = windows.CloseServiceHandle(s) }()
-	var status windows.SERVICE_STATUS
-	if err := windows.QueryServiceStatus(s, &status); err != nil {
-		return false, err
-	}
-	return status.CurrentState == windows.SERVICE_RUNNING, nil
-}
-
-func soundcardVersion() string {
-	for _, path := range uninstallPaths {
-		k, err := registry.OpenKey(registry.LOCAL_MACHINE, path, registry.ENUMERATE_SUB_KEYS)
-		if err != nil {
-			continue
-		}
-		names, _ := k.ReadSubKeyNames(-1)
-		_ = k.Close()
-		for _, name := range names {
-			if display, err := readString(path+`\`+name, "DisplayName"); err == nil && display == "Dante Virtual Soundcard" {
-				if version, err := readString(path+`\`+name, "DisplayVersion"); err == nil {
-					return version
-				}
-			}
+		if status.CurrentState != windows.SERVICE_RUNNING {
+			stopped = append(stopped, name)
 		}
 	}
-	return ""
+	return stopped, nil
 }
 
 func coreTimes() ([]coreTime, error) {
-	// SYSTEM_PROCESSOR_PERFORMANCE_INFORMATION. The kernel time includes the idle time.
-	type info struct {
-		idle, kernel, user, dpc, interrupt int64
-		interrupts                         uint32
-		_                                  uint32
-	}
-	rows := make([]info, 256)
+	rows := make([]coreTime, 256)
 	var size uint32
 	err := windows.NtQuerySystemInformation(windows.SystemProcessorPerformanceInformation, unsafe.Pointer(&rows[0]), uint32(len(rows))*uint32(unsafe.Sizeof(rows[0])), &size)
 	if err != nil {
 		return nil, fmt.Errorf("read the processor load: %w", err)
 	}
-	var cores []coreTime
-	for _, r := range rows[:size/uint32(unsafe.Sizeof(rows[0]))] {
-		cores = append(cores, coreTime{r.idle, r.kernel + r.user})
-	}
-	return cores, nil
-}
-
-func raisePriority(high bool) error {
-	class := uint32(windows.NORMAL_PRIORITY_CLASS)
-	if high {
-		class = windows.HIGH_PRIORITY_CLASS
-	}
-	return windows.SetPriorityClass(windows.CurrentProcess(), class)
+	return rows[:size/uint32(unsafe.Sizeof(rows[0]))], nil
 }
 
 var setThreadAffinityMask = windows.NewLazySystemDLL("kernel32.dll").NewProc("SetThreadAffinityMask")

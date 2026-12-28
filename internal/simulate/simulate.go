@@ -87,17 +87,10 @@ func Start(t *testing.T) (dante.Adapter, dante.Groups) {
 	}
 	wg.Go(func() { serve(t.Context(), questions, func([]byte) [][]byte { return announcements }) })
 	wg.Go(func() {
-		tick := time.NewTicker(250 * time.Millisecond)
-		defer tick.Stop()
-		for number := 1; ; number++ {
+		for number := 1; dante.Sleep(t.Context(), 250*time.Millisecond); number++ {
 			for _, d := range all {
 				// Windows refuses this as long as nobody listens. A real device does not care either.
 				_, _ = out.WriteToUDPAddrPort(d.heartbeat(number), groups.Heartbeat)
-			}
-			select {
-			case <-t.Context().Done():
-				return
-			case <-tick.C:
 			}
 		}
 	})

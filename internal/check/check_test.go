@@ -31,9 +31,9 @@ func healthy() Facts {
 		FastBoot:    known(false),
 		CPULimit:    known(100.0),
 		Throttle:    known(false),
-		Soundcard:   known(Soundcard{Version: "4.5"}),
+		Soundcard:   known([]string(nil)),
 		Network: known(dante.Snapshot{
-			Up: true, Heard: time.Unix(1, 0), Complete: true, Flows: []dante.Flow{measured(2*time.Millisecond, 0, 0)},
+			Up: true, Heard: time.Unix(1, 0), Flows: []dante.Flow{measured(2*time.Millisecond, 0, 0)},
 			Devices: []dante.Device{{Name: "PLAYER", Received: 100}, {Name: "MIXER", Received: 100}},
 		}),
 	}
@@ -68,8 +68,8 @@ func TestJudgeUnknownIsNeverGood(t *testing.T) {
 }
 
 func TestJudge(t *testing.T) {
-	flows := func(all ...dante.Flow) func(*Facts) {
-		return func(f *Facts) { f.Network.Value.Flows = all }
+	flows := func(missing string, all ...dante.Flow) func(*Facts) {
+		return func(f *Facts) { f.Network.Value.Flows, f.Network.Value.Missing = all, missing }
 	}
 	const ms = time.Millisecond
 	for _, c := range []struct {
@@ -100,7 +100,7 @@ func TestJudge(t *testing.T) {
 		{"fast startup", func(f *Facts) { f.FastBoot.Value = true }, "Fast startup", Warning, "On"},
 		{"limited processor", func(f *Facts) { f.CPULimit.Value = 79 }, "Processor performance limit", Warning, "79%"},
 		{"network throttling", func(f *Facts) { f.Throttle.Value = true }, "Network throttling", Warning, "On"},
-		{"stopped service", func(f *Facts) { f.Soundcard.Value.Stopped = []string{"dvs.manager"} }, "Dante Virtual Soundcard", Bad, "dvs.manager"},
+		{"stopped service", func(f *Facts) { f.Soundcard.Value = []string{"dvs.manager"} }, "Dante Virtual Soundcard", Bad, "dvs.manager"},
 
 		{"nobody heard", func(f *Facts) { f.Network.Value.Devices = nil }, "Dante devices", Unknown, "No other"},
 		{"went silent", func(f *Facts) { f.Network.Value.FewMessages = []string{"MIXER"} }, "Dante devices", Unknown, "Too few recent status messages from MIXER"},
@@ -111,31 +111,39 @@ func TestJudge(t *testing.T) {
 			f.Network.Value.Devices[1] = dante.Device{Name: "MIXER", Address: "169.254.3.4", Outside: true, Received: 100}
 		}, "Dante devices", Bad, "MIXER (169.254.3.4)"},
 
-		{"PC without Dante", func(f *Facts) { f.Network.Value.Up, f.Network.Value.Heard = false, time.Time{} }, "Latency", Unknown, "heard from this PC"},
-		{"Dante on this PC is gone", func(f *Facts) { f.Network.Value.Up = false }, "Latency", Bad, "No recent"},
-		{"no flows", flows(), "Latency", Unknown, "No audio flows"},
-		{"no latency", flows(measured(0, 0, 0)), "Latency", Unknown, "latency unknown"},
-		{"setting unknown", flows(dante.Flow{Peak: 2 * ms, Counted: true}), "Latency", Unknown, "2.0 ms"},
-		{"setting unknown but late", flows(dante.Flow{Peak: ms, Late: 1, Counted: true, NewLate: 1}), "Latency", Bad, "1 new late"},
-		{"setting unknown, other flow tight", flows(measured(6*ms, 0, 0), dante.Flow{Peak: ms, Counted: true}), "Latency", Warning, "6.0 ms"},
-		{"counter unknown", flows(dante.Flow{Peak: 2 * ms, Limit: 10 * ms}), "Latency", Unknown, "new late packets unknown"},
-		{"late with a missing counter", flows(measured(ms, 9, 2), dante.Flow{Peak: ms, Limit: 10 * ms}), "Latency", Bad, "at least 2 new late packets"},
-		{"flows may be missing", func(f *Facts) { f.Network.Value.Complete = false }, "Latency", Unknown, "some flows from this PC may be missing"},
-		{"just enough headroom", flows(measured(4900*time.Microsecond, 0, 0)), "Latency", Good, "49% of the latency setting (4.9 ms)"},
-		{"rounds well", flows(measured(2900*time.Microsecond, 0, 0)), "Latency", Good, "up to 29%"},
-		{"rounds to half", flows(measured(4979*time.Microsecond, 0, 0)), "Latency", Good, "up to 49%"},
-		{"little headroom", flows(measured(5*ms, 0, 0)), "Latency", Warning, "50%"},
-		{"no headroom", flows(measured(10*ms, 0, 0)), "Latency", Bad, "100%"},
-		{"late now", flows(measured(ms, 9, 2)), "Latency", Bad, "2 new late"},
-		{"late earlier, setting unknown", flows(dante.Flow{Peak: ms, Late: 7, Counted: true}), "Latency", Warning, "0 new late"},
-		{"late earlier, setting known", flows(measured(ms, 7, 0)), "Latency", Warning, "0 new late"},
+		{"PC without Dante", func(f *Facts) {
+			f.Network.Value.Heard, f.Network.Value.Up, f.Network.Value.Missing = time.Time{}, false, "Not heard" // but a receiver asked for its audio
+		}, "Latency", Unknown, "1 flow."},
+		{"Dante on this PC is gone", func(f *Facts) { f.Network.Value.Up, f.Network.Value.Missing = false, "Gone" }, "Latency", Bad, "Gone"},
+		{"no flows", flows("No audio flows"), "Latency", Unknown, "No audio flows"},
+		{"no latency", flows("Latency", dante.Flow{}), "Latency", Unknown, "Latency unknown"},
+		{"setting unknown", flows("Setting", dante.Flow{Peak: 2 * ms}, dante.Flow{Peak: ms}), "Latency", Unknown, "Up to 2.0 ms with an unknown setting"},
+		{"one setting unknown", flows("Setting", dante.Flow{Peak: 8 * ms}, dante.Flow{Peak: ms}, measured(2*ms, 0, 0)), "Latency", Unknown, "Up to 20% of the latency setting (2.0 ms), up to 8.0 ms with an unknown setting, 0 new late packets reported"},
+		{"setting unknown, but late", flows("Setting", dante.Flow{Peak: ms, NewLate: 1}), "Latency", Bad, "1 new late"},
+		{"not complete", flows("Something", measured(ms, 0, 0)), "Latency", Unknown, "0 new late"},
+		{"not complete, little headroom", flows("Something", measured(5*ms, 0, 0)), "Latency", Warning, "50%"},
+		{"not complete, late", flows("Something", measured(ms, 0, 1)), "Latency", Bad, "1 new late"},
+		{"the flow with the least headroom", flows("", measured(4*ms, 0, 0), dante.Flow{Peak: 3 * ms, Limit: 6 * ms}, dante.Flow{Peak: 5 * ms}, measured(ms, 0, 0)), "Latency", Warning, "Up to 50% of the latency setting (3.0 ms)"},
+		{"setting unknown, other flow tight", flows("Setting", measured(6*ms, 0, 0), dante.Flow{Peak: ms}), "Latency", Warning, "60%"},
+		{"rounds down", flows("", measured(4979*time.Microsecond, 0, 0)), "Latency", Good, "Up to 49%"},
+		{"no headroom", flows("", measured(10*ms, 0, 0)), "Latency", Bad, "100%"},
+		{"late now", flows("", measured(ms, 9, 2), measured(ms, 0, 0), measured(ms, 0, 1)), "Latency", Bad, "3 flows. Up to 10% of the latency setting (1.0 ms), 3 new late packets reported"},
+		{"late earlier", flows("", measured(ms, 7, 0)), "Latency", Warning, "0 new late"},
+		{"late earlier, setting unknown", flows("Setting", dante.Flow{Peak: ms, Late: 7, Counted: true}), "Latency", Warning, "Up to 1.0 ms with an unknown setting"},
+		{"late earlier, old count", flows("Old", dante.Flow{Peak: ms, Limit: 10 * ms, Late: 7}), "Latency", Warning, "0 new late"},
+		{"listening failed", func(f *Facts) {
+			f.Network.Value.ListenFailed, f.Network.Value.Up = true, false
+			f.Network.Value.Missing = "Gone"
+		}, "Latency", Unknown, "0 new late"},
+		{"listening failed, devices", func(f *Facts) { f.Network.Value.ListenFailed, f.Network.Value.Missing = true, "Gone" }, "Dante devices", Unknown, "Gone"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			f := healthy()
 			c.change(&f)
 			for _, r := range Judge(f) {
 				if r.Name == c.row {
-					if r.Level != c.want || !strings.Contains(r.Found, c.text) {
+					complete := f.Network.Value.Missing == "" || strings.Contains(r.Found+r.Advice, f.Network.Value.Missing)
+					if r.Level != c.want || !strings.Contains(r.Found, c.text) || !complete {
 						t.Errorf("%s %q, want %s with %q", r.Level, r.Found, c.want, c.text)
 					}
 					return
@@ -157,16 +165,9 @@ func TestRecountWithoutAdapter(t *testing.T) {
 
 func TestDropsUntil(t *testing.T) {
 	t.Parallel()
-	for _, c := range []struct {
-		before, now Drops
-		want        uint64
-	}{
-		{Drops{}, Drops{}, 0},
-		{Drops{Discards: 3, Errors: 1}, Drops{Discards: 4, Errors: 3}, 3},
-		{Drops{Discards: 9}, Drops{Discards: 2}, 2}, // started again
-	} {
-		if got := c.before.until(c.now); got != c.want {
-			t.Errorf("from %+v to %+v: %d", c.before, c.now, got)
+	for now, want := range map[Drops]uint64{{Discards: 4}: 0, {Discards: 4, Errors: 3}: 3, {Discards: 1}: 1} { // at last it started again
+		if got := (Drops{Discards: 3, Errors: 1}).until(now); got != want {
+			t.Errorf("to %+v: %d", now, got)
 		}
 	}
 }
@@ -178,28 +179,6 @@ func TestWorst(t *testing.T) {
 		results = append(results, Result{Level: level})
 		if got := Worst(results); got != level {
 			t.Errorf("up to %s: %s", level, got)
-		}
-	}
-}
-
-func TestHighest(t *testing.T) {
-	t.Parallel()
-	const ms = time.Millisecond
-	tight, unknown := dante.Flow{Peak: 3 * ms, Limit: 6 * ms}, dante.Flow{Peak: 4 * ms}
-	for _, c := range []struct {
-		flows []dante.Flow
-		peak  time.Duration
-		share float64
-		known bool
-	}{
-		{nil, 0, 0, false},
-		{[]dante.Flow{{Limit: ms}}, 0, 0, false},
-		{[]dante.Flow{tight, {Peak: 4 * ms, Limit: 10 * ms}, {}}, 3 * ms, 50, true},
-		{[]dante.Flow{unknown, tight}, 4 * ms, 50, false},
-	} {
-		peak, share := highest(c.flows)
-		if peak != c.peak || share.Value != c.share || share.Known != c.known || share.Known == (share.Why != "") {
-			t.Errorf("%+v: %v, %+v", c.flows, peak, share)
 		}
 	}
 }

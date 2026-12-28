@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"sync"
 	"time"
 
 	"github.com/oszuidwest/zwfm-dantecheck/internal/check"
@@ -45,7 +44,7 @@ type examination struct {
 
 	Watch   bool
 	Events  []check.Event // oldest first
-	Flows   []dante.Flow
+	Network dante.Snapshot
 	Report  string // file with the report
 	Unsaved string // why the report is not saved
 }
@@ -59,10 +58,7 @@ func examine(ctx context.Context, o options, e examination, show func(examinatio
 	if err != nil {
 		return err
 	}
-	listening, stop := context.WithCancel(ctx)
-	var wg sync.WaitGroup
-	defer func() { stop(); wg.Wait() }()
-	wg.Go(func() { network.Run(listening) })
+	defer network.Start(ctx)()
 
 	facts := check.Collect(o.adapter)
 	log := check.NewWatch(time.Now()) // after reading the PC, because that can take a while
@@ -78,14 +74,14 @@ func examine(ctx context.Context, o options, e examination, show func(examinatio
 		case <-refresh.C:
 		}
 		now := time.Now()
-		s, problem := network.Snapshot()
-		news := log.Add(now, s, problem)
+		s := network.Snapshot()
+		news := log.Add(now, s)
 		due := e.Listened || o.watch && (news || now.Sub(saved) >= saveEvery)
 		if due {
 			facts.Recount(o.adapter.Interface)
 		}
-		facts.Network = check.From(s, problem)
-		e.Results, e.Events, e.Flows = check.Judge(facts), log.Events(), log.Flows()
+		facts.Network = check.From(s, nil)
+		e.Results, e.Events, e.Network = check.Judge(facts), log.Events(), s
 		if o.watch || len(e.Events) > 0 { // the verdict counts what happened, also if it is over
 			e.Results = slices.Insert(e.Results, 0, log.Result())
 		}
@@ -133,7 +129,7 @@ func save(e examination) error {
 	pc, _ := os.Hostname()
 	fmt.Fprintf(&b, "dantecheck %s on %s, adapter %s\nStarted %s, last update %s\n\n", Version, pc, e.Adapter, check.Clock(e.Started), check.Clock(time.Now()))
 	check.Write(&b, e.Results)
-	check.WriteWatch(&b, e.Events, e.Flows)
+	check.WriteWatch(&b, e.Events, e.Network)
 	_ = root.Remove(name + ".new") // from an earlier attempt
 	f, err := root.OpenFile(name+".new", os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
 	if err != nil {
@@ -147,22 +143,17 @@ func save(e examination) error {
 }
 
 func stress(ctx context.Context, network *dante.Network, o options, e *examination, show func(examination)) (err error) {
-	if s, err := network.Snapshot(); err != nil {
-		return fmt.Errorf("cannot run the stress test: %w", err)
-	} else if !s.Up {
-		return errors.New("cannot run the stress test: no recent Dante status messages heard from this PC")
-	} else if len(s.Flows) == 0 {
-		return errors.New("cannot run the stress test: this PC has no audio flows to measure")
+	if s := network.Snapshot(); !s.Up || len(s.Flows) == 0 {
+		return errors.New("cannot run the stress test: " + s.Missing)
 	}
 	dir, err := os.MkdirTemp("", "dantecheck-")
 	if err != nil {
 		return err
 	}
 	defer func() { err = errors.Join(err, os.RemoveAll(dir)) }()
-	l := check.Load{Dir: dir, Pause: o.pause, StopLate: o.stopLate, Read: network.Snapshot, Done: func(p check.PhaseResult) {
-		e.Tested = append(e.Tested, p.Result())
+	check.Load{Network: network, Dir: dir, Pause: o.pause, StopLate: o.stopLate}.Run(ctx, o.phases, func(r check.Result) {
+		e.Tested = append(e.Tested, r)
 		show(*e)
-	}}
-	l.Run(ctx, o.phases)
+	})
 	return nil
 }

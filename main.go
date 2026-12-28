@@ -41,23 +41,25 @@ func command(ctx context.Context, args []string, out io.Writer) error {
 	name := fs.String("adapter", "Dante", "name of the network adapter used for Dante")
 	duration := fs.Duration("duration", listenTime, "how long to listen to the Dante network")
 	text := fs.Bool("text", false, "print the results here instead of in a window")
-	load := fs.Bool("stress", false, "with --text: run the stress test after the check; about 6 minutes of heavy load, never while on air or recording")
+	load := fs.Bool("stress", false, "with --text: run the stress test after the check; about 5 minutes of heavy load, never while on air or recording")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 	if fs.NArg() > 0 {
 		return fmt.Errorf("unknown argument %q", fs.Arg(0))
 	}
-	o := options{groups: dante.StandardGroups(), duration: *duration, pause: 5 * time.Second, reports: reportsDir()}
-	if *load || !*text { // in the window, the stress test only starts after a click
-		o.phases = check.Phases()
-	}
+	o := options{groups: dante.StandardGroups(), duration: *duration, pause: 5 * time.Second}
 	if !*text {
+		// Not in the folders of a user, because dantecheck often runs as administrator.
+		o.reports = filepath.Join(cmp.Or(os.Getenv("ProgramData"), os.TempDir()), "dantecheck")
 		err := serve(ctx, o, *name)
 		if err != nil {
 			alert("dantecheck cannot start: " + err.Error())
 		}
 		return err
+	}
+	if *load {
+		o.phases = check.Phases()
 	}
 	all, err := adapters()
 	if err != nil {
@@ -67,11 +69,6 @@ func command(ctx context.Context, args []string, out io.Writer) error {
 		return fmt.Errorf("%w; choose one with --adapter", err)
 	}
 	return report(ctx, out, o)
-}
-
-// reportsDir is outside the folders of a user, because dantecheck often runs as administrator.
-func reportsDir() string {
-	return filepath.Join(cmp.Or(os.Getenv("ProgramData"), os.TempDir()), "dantecheck")
 }
 
 var errNoAdapter = errors.New("network adapter not found")
@@ -104,7 +101,7 @@ func report(ctx context.Context, out io.Writer, o options) error {
 		if e.Listened && !last.Listened {
 			check.Write(out, e.Results)
 			if len(e.Events) > 0 {
-				check.WriteWatch(out, e.Events, e.Flows)
+				check.WriteWatch(out, e.Events, e.Network)
 			}
 			if len(o.phases) > 0 && ctx.Err() == nil {
 				fmt.Fprint(out, "\nStress test. Press Ctrl+C to stop.\n\n")

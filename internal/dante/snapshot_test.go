@@ -1,9 +1,11 @@
 package dante
 
 import (
+	"errors"
 	"fmt"
 	"net/netip"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -28,15 +30,6 @@ func (n *Network) hear(now time.Time, id string, number uint16, latency time.Dur
 	n.receive(now, mixerAddr, &heartbeat{id: id, sequence: number, slots: 1, latency: map[int]time.Duration{0: latency}, late: map[int]uint32{0: late}})
 }
 
-func look(t *testing.T, n *Network, now time.Time) Snapshot {
-	t.Helper()
-	s, err := n.snapshot(now)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return s
-}
-
 func TestFlowSinceListening(t *testing.T) {
 	t.Parallel()
 	n := testNetwork()
@@ -55,48 +48,113 @@ func TestFlowSinceListening(t *testing.T) {
 	} {
 		now := start.Add(c.after)
 		n.hear(now, pcID, uint16(i), c.latency, c.late)
-		s := look(t, n, now)
-		if f := s.Flows[0]; f.Latency != c.latency || f.Late != c.late || !f.Counted || f.NewLate != c.newLate || f.Peak != c.peak {
+		s := n.snapshot(now)
+		if f := s.Flows[0]; f.Latency != c.latency || f.Late != c.late || f.NewLate != c.newLate || f.Peak != c.peak {
 			t.Errorf("step %d: %+v", i, f)
 		}
 	}
 	now := start.Add(5*time.Hour + 12*time.Second)
-	if s := look(t, n, now); s.Up || s.Flows[0].Latency != 0 || s.Flows[0].Counted || s.Flows[0].PeakAt != start.Add(time.Second) {
+	if s := n.snapshot(now); s.Up || s.Flows[0].Latency != 0 || s.Flows[0].Counted || s.Flows[0].PeakAt != start.Add(time.Second) {
 		t.Errorf("after 11 seconds of silence: %+v", s)
-	}
-	n.receive(now, mixerAddr, &heartbeat{id: pcID, sequence: 4})
-	if s := look(t, n, now); !s.Up || !s.Flows[0].Counted {
-		t.Errorf("11 seconds without a counter: %+v", s)
-	}
-	now = now.Add(10 * time.Second)
-	n.receive(now, mixerAddr, &heartbeat{id: pcID, sequence: 5})
-	if s := look(t, n, now); s.Flows[0].Counted {
-		t.Errorf("21 seconds without a counter: %+v", s)
 	}
 }
 
-// If the subscriptions of a receiver are not known, a flow may come from this PC.
-func TestComplete(t *testing.T) {
+// Everything that is missing has a name, and a new measurement starts clean.
+func TestMissing(t *testing.T) {
+	t.Parallel()
+	const ms = time.Millisecond
+	flows := []rxFlow{{1, 10 * ms, []int{1}}}
+	fromPC := &setup{senders: []string{"pc"}, slots: 1, flows: flows}
+	for _, c := range []struct {
+		name   string
+		change func(n *Network)
+		want   string
+		own    int
+	}{
+		{"nothing", func(*Network) {}, "", 2},
+		{"nothing, but the receiver had more slots before", func(n *Network) {
+			n.receive(start, mixerAddr, &heartbeat{id: mixerID, sequence: 2, slots: 2})
+			n.hear(start, mixerID, 3, ms, 0)
+		}, "", 2},
+		{"listening", func(n *Network) { n.problem = errors.New("adapter gone") }, "Cannot listen: adapter gone", 2},
+		{"Dante", func(n *Network) { delete(n.devices, pcID) }, "No Dante status messages", 1},
+		{"messages from this PC", func(n *Network) { n.devices[pcID].heard = start.Add(-Gone) }, "No recent Dante", 2},
+		{"this PC, for a while", func(n *Network) { n.devices[pcID].interrupted = true }, "interrupted", 2},
+		{"messages from the receiver", func(n *Network) { n.devices[mixerID].heard = start.Add(-Gone) }, "count of late packets for pc to MIXER", 2},
+		{"receiver, for a while", func(n *Network) { n.devices[mixerID].interrupted = true }, "count of late packets for pc to MIXER", 2},
+		{"nothing, but the counter is rare", func(n *Network) { n.devices[mixerID].flows[0].lateAt = start.Add(-19 * time.Second) }, "", 2},
+		{"counter", func(n *Network) { n.devices[mixerID].flows[0].lateAt = start.Add(-20 * time.Second) }, "count of late packets for pc to MIXER", 2},
+		{"latency", func(n *Network) { n.devices[mixerID].flows[0].peak = 0 }, "No latency measured for pc to MIXER", 2},
+		{"latency, but it was late", func(n *Network) { n.devices[pcID].flows = []flow{{newLate: 3, lateAt: start}} }, "No latency measured for MIXER to PC", 2},
+		{"latency setting", func(n *Network) { n.devices[mixerID].setup.flows = []rxFlow{{1, 0, []int{1}}} }, "latency setting could not be read for pc to MIXER", 2},
+		{"name of this PC", func(n *Network) { delete(n.announced, "pc") }, "Some flows", 1},
+		{"subscriptions", func(n *Network) { n.devices[mixerID].setup = nil }, "Some flows", 1},
+		{"flow of a subscription", func(n *Network) { n.devices[mixerID].setup.flows = nil }, "Some flows", 1},
+		{"flow that was there before", func(n *Network) {
+			n.devices[mixerID].setup.flows = nil
+			n.Restart()
+			n.hear(start, pcID, 2, ms, 0)
+		}, "Some flows", 1},
+		{"audio", func(n *Network) { n.devices[pcID].flows, n.devices[mixerID].flows = nil, nil }, "No audio flows", 0},
+		{"subscription to this PC", func(n *Network) { n.devices[mixerID].setup = &setup{senders: []string{"PLAYER"}} }, "", 1},
+	} {
+		n := testNetwork()
+		n.announced["pc"] = &announcement{name: "PC", id: pcID}
+		n.announced["mixer"] = &announcement{name: "MIXER", id: mixerID}
+		n.hear(start, pcID, 1, ms, 0)
+		n.hear(start, mixerID, 1, ms, 0)
+		fromMixer, toMixer := *fromPC, *fromPC
+		fromMixer.senders = []string{"MIXER"}
+		n.devices[pcID].setup, n.devices[mixerID].setup = &fromMixer, &toMixer
+		c.change(n)
+		if s := n.snapshot(start); len(s.Flows) != c.own || (c.want == "") != (s.Missing == "") || !strings.Contains(s.Missing, c.want) {
+			t.Errorf("%s: %+v", c.name, s)
+		}
+	}
+}
+
+func TestRestart(t *testing.T) {
 	t.Parallel()
 	n := testNetwork()
 	n.announced["pc"] = &announcement{name: "PC", id: pcID}
-	n.hear(start, pcID, 1, time.Millisecond, 0)
-	n.hear(start, mixerID, 1, time.Millisecond, 0)
-	for _, c := range []struct {
-		name  string
-		setup *setup
-		want  bool
-		own   int
-	}{
-		{"not read", nil, false, 1},
-		{"subscribed to this PC, flow unknown", &setup{senders: []string{"pc"}}, false, 1},
-		{"not subscribed to this PC", &setup{senders: []string{"PLAYER"}}, true, 1},
-		{"flow from this PC", &setup{senders: []string{"pc"}, slots: 1, flows: []rxFlow{{1, 1, []int{1}}}}, true, 2},
-	} {
-		n.devices[mixerID].setup = c.setup
-		if s := look(t, n, start); s.Complete != c.want || len(s.Flows) != c.own {
-			t.Errorf("%s: %+v", c.name, s)
-		}
+	n.hear(start, pcID, 1, 5*time.Millisecond, 100)
+	now := start.Add(Gone)
+	n.hear(now, pcID, 2, 2*time.Millisecond, 103)
+	n.hear(now, pcID, 3, 2*time.Millisecond, 103) // back to normal, but the gap still counts
+	if s := n.snapshot(now); !n.devices[pcID].interrupted || s.Flows[0].NewLate != 3 {
+		t.Errorf("10 seconds of silence: %+v", s)
+	}
+	mixer := &device{interrupted: true, flows: []flow{{}, {peak: time.Millisecond, newLate: 2}}}
+	n.devices[mixerID] = mixer
+	n.Restart()
+	if s := n.snapshot(now); len(s.Flows) != 1 || s.Flows[0].Peak != 0 || s.Flows[0].NewLate != 0 || n.devices[pcID].interrupted || mixer.flows[1] != (flow{}) || mixer.interrupted {
+		t.Errorf("a new measurement: %+v", s)
+	}
+	n.hear(now.Add(time.Second), pcID, 4, time.Millisecond, 104)
+	n.hear(now.Add(2*time.Second), pcID, 5, 0, 0) // the receiver restarted too
+	if s := n.snapshot(now); s.Flows[0].Peak != time.Millisecond || s.Flows[0].NewLate != 1 || n.devices[pcID].interrupted {
+		t.Errorf("after the restart: %+v", s)
+	}
+	n.receive(now.Add(10*time.Second), mixerAddr, &heartbeat{id: pcID, sequence: 6}) // no count for a while
+	n.receive(now.Add(19*time.Second), mixerAddr, &heartbeat{id: pcID, sequence: 7})
+	now = now.Add(22 * time.Second)
+	if n.hear(now, pcID, 8, 0, 0); !n.devices[pcID].interrupted {
+		t.Error("the missing count is forgotten")
+	}
+	n.Restart()
+	n.hear(now, pcID, 9, time.Millisecond, 2)
+	n.fail(errors.New("adapter gone"))
+	if f := n.snapshot(now).Flows[0]; f.Peak != time.Millisecond || f.NewLate != 2 || f.Counted {
+		t.Errorf("listening failed after a late packet: %+v", f)
+	}
+	n.problem = nil // listening works again
+	if n.hear(now, pcID, 10, time.Millisecond, 2); !strings.Contains(n.snapshot(now).Missing, "interrupted") {
+		t.Error("the failure is forgotten")
+	}
+	n.fail(errors.New("adapter gone"))
+	n.Restart()
+	if n.problem = nil; !n.devices[pcID].interrupted {
+		t.Error("the new measurement started without listening")
 	}
 }
 
@@ -107,7 +165,7 @@ func TestFewMessages(t *testing.T) {
 	n.announced["pc"] = &announcement{name: "PC", id: pcID}
 	want := func(step string, now time.Time, names ...string) {
 		t.Helper()
-		if s := look(t, n, now); !slices.Equal(s.FewMessages, names) {
+		if s := n.snapshot(now); !slices.Equal(s.FewMessages, names) {
 			t.Errorf("%s: %q", step, s.FewMessages)
 		}
 	}
@@ -125,7 +183,7 @@ func TestDeviceOutsideSubnet(t *testing.T) {
 	n.adapter.Subnet = netip.MustParsePrefix("198.51.100.0/24")
 	n.hear(start, mixerID, 1, 0, 0)
 	n.hear(start, mixerID, 4, 0, 0) // two are missing
-	if s := look(t, n, start); len(s.Devices) != 1 || !s.Devices[0].Outside || s.Devices[0].Received != 50 {
+	if s := n.snapshot(start); len(s.Devices) != 1 || !s.Devices[0].Outside || s.Devices[0].Received != 50 {
 		t.Errorf("%+v", s.Devices)
 	}
 }

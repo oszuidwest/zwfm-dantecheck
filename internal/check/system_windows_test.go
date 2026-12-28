@@ -14,6 +14,13 @@ import (
 	"github.com/oszuidwest/zwfm-dantecheck/internal/dante"
 )
 
+func must(t *testing.T, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestUsesNetAdapterCx(t *testing.T) {
 	text := utf16.Encode([]rune("..NetAdapterCx.."))
 	data := unsafe.Slice((*byte)(unsafe.Pointer(&text[0])), 2*len(text))
@@ -27,9 +34,7 @@ func TestUsesNetAdapterCx(t *testing.T) {
 
 func TestImagePath(t *testing.T) {
 	windir, err := windows.GetSystemWindowsDirectory()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	want := windir + `\System32\drivers\x.sys`
 	for _, in := range []string{`\SystemRoot\System32\drivers\x.sys`, `System32\drivers\x.sys`, `\??\` + want, want} {
 		if got, err := imagePath(in); err != nil || got != want {
@@ -44,9 +49,7 @@ func TestImagePath(t *testing.T) {
 // The answers on a test machine are unknown, but there is something to read.
 func TestCollect(t *testing.T) {
 	adapters, err := dante.Adapters()
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	found := false
 	for _, a := range adapters {
 		f := Collect(a)
@@ -80,18 +83,14 @@ func TestCollect(t *testing.T) {
 func TestReadSettings(t *testing.T) {
 	const path = `SOFTWARE\dantecheck-test`
 	key, _, err := registry.CreateKey(registry.CURRENT_USER, path, registry.ALL_ACCESS)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	t.Cleanup(func() { _ = key.Close(); _ = registry.DeleteKey(registry.CURRENT_USER, path) })
 
 	if off, err := readPowerOff(key); err != nil || !off {
 		t.Errorf("without a value, Windows can turn off the adapter: %v, %v", off, err)
 	}
 	for value, want := range map[uint32]bool{0: true, 16: true, 256: true, 8: false, 24: false, 280: false} {
-		if err := key.SetDWordValue("PnPCapabilities", value); err != nil {
-			t.Fatal(err)
-		}
+		must(t, key.SetDWordValue("PnPCapabilities", value))
 		if off, err := readPowerOff(key); err != nil || off != want {
 			t.Errorf("PnPCapabilities %d: %v, %v", value, off, err)
 		}
@@ -101,9 +100,7 @@ func TestReadSettings(t *testing.T) {
 		t.Errorf("without a value, Windows limits traffic: %v, %v", on, err)
 	}
 	for value, want := range map[uint32]bool{10: true, 0xffffffff: false} {
-		if err := key.SetDWordValue("NetworkThrottlingIndex", value); err != nil {
-			t.Fatal(err)
-		}
+		must(t, key.SetDWordValue("NetworkThrottlingIndex", value))
 		if on, err := readThrottle(registry.CURRENT_USER, path); err != nil || on != want {
 			t.Errorf("NetworkThrottlingIndex %d: %v, %v", value, on, err)
 		}
@@ -116,27 +113,21 @@ func TestReadSettings(t *testing.T) {
 		t.Error("without the setting, flow control is unknown")
 	}
 	for value, want := range map[string]bool{"0": false, "3": true} {
-		if err := key.SetStringValue("*FlowControl", value); err != nil {
-			t.Fatal(err)
-		}
+		must(t, key.SetStringValue("*FlowControl", value))
 		if s, err := readFlowControl(key); err != nil || s.Value != "0" != want || s.Name != "Flow Control" {
 			t.Errorf("flow control %s: %v, %v", value, s, err)
 		}
 	}
 
 	params, _, err := registry.CreateKey(key, `Ndi\params\*FlowControl`, registry.SET_VALUE)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(t, err)
 	t.Cleanup(func() {
 		_ = params.Close()
 		for _, sub := range []string{`Ndi\params\*FlowControl`, `Ndi\params`, `Ndi`} {
 			_ = registry.DeleteKey(key, sub)
 		}
 	})
-	if err := params.SetStringValue("ParamDesc", "Own name"); err != nil {
-		t.Fatal(err)
-	}
+	must(t, params.SetStringValue("ParamDesc", "Own name"))
 	if s, err := readFlowControl(key); err != nil || s.Name != "Own name" {
 		t.Errorf("the name from the driver is missing: %+v, %v", s, err)
 	}
@@ -145,9 +136,7 @@ func TestReadSettings(t *testing.T) {
 		t.Errorf("without settings: %+v", got)
 	}
 	for name, value := range map[string]string{"EEELinkAdvertisement": "1", "SipsEnabled": "0", "DMACoalescing": "250", "ULPMode": "1"} {
-		if err := key.SetStringValue(name, value); err != nil {
-			t.Fatal(err)
-		}
+		must(t, key.SetStringValue(name, value))
 	}
 	want := []Setting{{"Energy-Efficient Ethernet", "1"}, {"System Idle Power Saver", "0"}, {"DMA Coalescing", "250"}}
 	if got := readSavings(key); !slices.Equal(got, want) {
@@ -161,9 +150,7 @@ func TestReadSettings(t *testing.T) {
 	for device, want := range map[string]Medium{
 		`PCI\VEN_10EC&DEV_8168`: Wired, `USB\VID_0BDA&PID_8153`: USB, `ROOT\NET\0000`: Virtual,
 	} {
-		if err := key.SetStringValue("DeviceInstanceID", device); err != nil {
-			t.Fatal(err)
-		}
+		must(t, key.SetStringValue("DeviceInstanceID", device))
 		if got, err := readMedium(row, key); err != nil || got != want {
 			t.Errorf("%s: %v, %v", device, got, err)
 		}
@@ -186,24 +173,10 @@ func TestCoreTimes(t *testing.T) {
 		calculate(1)
 	}
 	after, err := coreTimes()
-	if err != nil {
-		t.Fatal(err)
-	}
-	total, idle := after[0].total-before[0].total, after[0].idle-before[0].idle
+	must(t, err)
+	total, idle := after[0].total()-before[0].total(), after[0].idle-before[0].idle
 	if total <= 0 || float64(idle) > 0.5*float64(total) {
 		t.Errorf("the tied core was idle for %d of %d", idle, total)
-	}
-}
-
-func TestRaisePriority(t *testing.T) {
-	defer func() { _ = raisePriority(false) }()
-	for high, want := range map[bool]uint32{true: windows.HIGH_PRIORITY_CLASS, false: windows.NORMAL_PRIORITY_CLASS} {
-		if err := raisePriority(high); err != nil {
-			t.Fatal(err)
-		}
-		if got, err := windows.GetPriorityClass(windows.CurrentProcess()); err != nil || got != want {
-			t.Errorf("class %x, want %x, %v", got, want, err)
-		}
 	}
 }
 
