@@ -189,6 +189,22 @@ func TestLoadCountsLateWhileSilent(t *testing.T) {
 	}
 }
 
+// Listening fails during the phase, and works again afterwards.
+func TestLoadCannotListen(t *testing.T) {
+	for late, want := range map[uint32]Level{0: Unknown, 3: Bad} {
+		read, count := fakeNetwork(late), 0
+		l := Load{Read: func() (dante.Snapshot, error) {
+			if count++; count == 2 {
+				return dante.Snapshot{}, errors.New("adapter gone")
+			}
+			return read()
+		}}
+		if r := l.phase(t.Context(), Phase{Length: time.Millisecond}); r.Err == nil || r.Result().Level != want {
+			t.Errorf("%d late packets: %+v", late, r)
+		}
+	}
+}
+
 // A flow starts during the phase, or its sender becomes known and it is this PC.
 func TestLoadFindsFlow(t *testing.T) {
 	for _, isKnown := range []bool{false, true} {

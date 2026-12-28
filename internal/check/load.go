@@ -165,7 +165,8 @@ func (l Load) phase(ctx context.Context, p Phase) PhaseResult {
 		sleep(loadCtx, readEvery) // also read at the end of the phase
 		s, err := l.Read()
 		if err != nil {
-			continue // the reading afterwards decides
+			r.Err = err // late packets can be missed now
+			continue
 		}
 		late, _ := newLate(known, s.Flows)
 		seen = max(seen, late) // a flow can be gone at the next reading
