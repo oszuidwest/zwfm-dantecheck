@@ -213,8 +213,8 @@ func rowOf(r check.Result) row {
 	}
 	for _, f := range r.Flows {
 		if used := f.Used(); used != 0 {
-			lines = append(lines, fmt.Sprintf("%s: %s to %s, %s of %s", check.Timing(f.NewLate, used, f.Counted),
-				f.Sender, f.Receiver, check.Milliseconds(f.Peak), check.Milliseconds(f.Limit)))
+			lines = append(lines, fmt.Sprintf("%s: %s, %s of %s", check.Timing(f.NewLate, used, f.Counted),
+				f.Name(), check.Milliseconds(f.Peak), check.Milliseconds(f.Limit)))
 		}
 	}
 	if len(r.Events) > 0 {
