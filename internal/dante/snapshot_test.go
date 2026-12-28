@@ -61,11 +61,17 @@ func TestFlowSinceListening(t *testing.T) {
 		}
 	}
 	now := start.Add(5*time.Hour + 12*time.Second)
-	if s := look(t, n, now); s.Up || s.Flows[0].Latency != 0 || !s.Flows[0].Counted || s.Flows[0].PeakAt != start.Add(time.Second) {
-		t.Errorf("after 11 seconds: %+v", s)
+	if s := look(t, n, now); s.Up || s.Flows[0].Latency != 0 || s.Flows[0].Counted || s.Flows[0].PeakAt != start.Add(time.Second) {
+		t.Errorf("after 11 seconds of silence: %+v", s)
 	}
-	if s := look(t, n, now.Add(10*time.Second)); s.Flows[0].Counted {
-		t.Errorf("after 21 seconds: %+v", s)
+	n.receive(now, mixerAddr, &heartbeat{id: pcID, sequence: 4})
+	if s := look(t, n, now); !s.Up || !s.Flows[0].Counted {
+		t.Errorf("11 seconds without a counter: %+v", s)
+	}
+	now = now.Add(10 * time.Second)
+	n.receive(now, mixerAddr, &heartbeat{id: pcID, sequence: 5})
+	if s := look(t, n, now); s.Flows[0].Counted {
+		t.Errorf("21 seconds without a counter: %+v", s)
 	}
 }
 

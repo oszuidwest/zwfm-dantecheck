@@ -110,7 +110,7 @@ func (d *device) snapshotFlow(now time.Time, id, name string, slot int) Flow {
 	f := d.flows[slot]
 	out := Flow{
 		Key: fmt.Sprintf("%s %d", id, slot), Number: slot + 1, Receiver: name, Sender: UnknownSender,
-		Peak: f.peak, PeakAt: f.peakAt, Late: f.late, Counted: now.Sub(f.lateAt) < lateStale, NewLate: f.newLate,
+		Peak: f.peak, PeakAt: f.peakAt, Late: f.late, Counted: now.Sub(d.heard) < Gone && now.Sub(f.lateAt) < lateStale, NewLate: f.newLate,
 	}
 	if now.Sub(f.latencyAt) < latencyStale {
 		out.Latency, out.LatencyAt = f.latency, f.latencyAt
