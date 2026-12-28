@@ -89,6 +89,7 @@ func TestLoadJudges(t *testing.T) {
 		{"no load on a core", t.Context(), Phase{Length: ms, full: true}, good, true, 2, Unknown, "proves nothing"},
 		{"not complete", t.Context(), short, fakeNetwork{{Missing: "Gone"}}, true, 2, Unknown, "Gone."},
 		{"cancelled", cancelled, long, good, false, 1, Unknown, "Cancelled"},
+		{"cancelled, but little headroom", cancelled, long, fakeNetwork{audio(5*ms, 0)}, false, 1, Warning, "headroom"},
 		{"cancelled, but late", cancelled, long, late, false, 1, Bad, "Late packets"},
 		{"late", t.Context(), long, fakeNetwork{gone}, true, 1, Bad, "Audio may drop out. Gone. The test stopped here."},
 		{"late, go on", t.Context(), short, fakeNetwork{gone}, false, 2, Bad, "Audio may drop out. Gone."},
