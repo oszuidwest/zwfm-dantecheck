@@ -36,6 +36,7 @@ function Click([string]$name) {
 }
 
 function Save-Screen([string]$name) {
+    Start-Sleep 1 # Windows can still be drawing
     $area = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
     $picture = [System.Drawing.Bitmap]::new($area.Width, $area.Height)
     [System.Drawing.Graphics]::FromImage($picture).CopyFromScreen($area.Location, [System.Drawing.Point]::Empty, $area.Size)
@@ -75,11 +76,9 @@ try {
     $before = & $offset
     [void][Win32.User]::ShowWindow($app.MainWindowHandle, 3) # SW_MAXIMIZE
     Wait-For 'move of the button' { (& $offset) -ne $before } | Out-Null
-    Start-Sleep 1 # Windows animates this
     Save-Screen 'maximized'
     [void][Win32.User]::ShowWindow($app.MainWindowHandle, 9) # SW_RESTORE
     Wait-For 'button in its old place' { (& $offset) -eq $before } | Out-Null
-    Start-Sleep 1
     Save-Screen 'restored'
 
     [void]$app.CloseMainWindow()

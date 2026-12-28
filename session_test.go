@@ -274,7 +274,7 @@ func TestRows(t *testing.T) {
 	if rows := rowsOf(e); len(rows) != 5 {
 		t.Errorf("phases that never ran are still there: %+v", rows)
 	}
-	watched := rowOf(check.Result{Name: "Events", Found: "Measured for 5 s", Events: []check.Event{{Text: "first"}, {Text: "last"}}})
+	watched := rowOf(check.Result{Name: "Events", Found: "Measured for 5 s", Events: []check.Event{{Text: "first"}, {Text: "last"}}}, true)
 	if first, last := strings.Index(watched.Detail, "first"), strings.Index(watched.Detail, "last"); last < 0 || last > first || strings.Contains(watched.Detail, "Measured") {
 		t.Errorf("the newest event comes first, without the time that runs: %q", watched.Detail)
 	}
@@ -307,7 +307,7 @@ func TestBanner(t *testing.T) {
 		{examination{Watch: true, Results: []check.Result{{Level: check.Bad, Found: "2 late", Flows: []dante.Flow{{}}}}}, check.Bad, "2 late."},
 	} {
 		c.e.Adapter = "Dante"
-		if b := bannerOf(c.e, nil, time.Now()); b.Level != c.level || !strings.Contains(b.Title+": "+b.Text, c.text) {
+		if b := bannerOf(c.e, nil); b.Level != c.level || !strings.Contains(b.Title+": "+b.Text, c.text) {
 			t.Errorf("%+v gave %+v", c.e, b)
 		}
 	}

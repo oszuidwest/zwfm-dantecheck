@@ -151,7 +151,7 @@ func (s *session) view() view {
 		Adapters: s.adapters,
 		Chosen:   slices.IndexFunc(s.adapters, func(a dante.Adapter) bool { return a.Name == s.chosen }),
 		Busy:     s.done != nil, Stopping: s.stopping,
-		Banner: bannerOf(e, s.problem, time.Now()), Status: statusOf(e),
+		Banner: bannerOf(e, s.problem), Status: statusOf(e),
 	}
 	if s.chosen != e.Adapter { // these results are about another adapter
 		if s.problem == nil {
@@ -171,13 +171,7 @@ func (s *session) view() view {
 func rowsOf(e examination) []row {
 	byLevel := map[check.Level][]row{}
 	for _, r := range e.Results {
-		shown := rowOf(r)
-		if !e.Listened && r.Live && r.Level == check.Unknown {
-			r.Advice = "" // too early
-			shown = rowOf(r)
-			shown.Verdict = "In progress"
-		}
-		byLevel[r.Level] = append(byLevel[r.Level], shown)
+		byLevel[r.Level] = append(byLevel[r.Level], rowOf(r, e.Listened))
 	}
 	return slices.Concat(byLevel[check.Bad], byLevel[check.Warning], byLevel[check.Unknown], stressRows(e), byLevel[check.Good])
 }
@@ -188,7 +182,7 @@ func stressRows(e examination) []row {
 		var shown row
 		switch {
 		case i < len(e.Tested):
-			shown = rowOf(e.Tested[i])
+			shown = rowOf(e.Tested[i], e.Listened)
 		case e.Done:
 			continue
 		case i == len(e.Tested):
@@ -202,7 +196,11 @@ func stressRows(e examination) []row {
 	return rows
 }
 
-func rowOf(r check.Result) row {
+func rowOf(r check.Result, listened bool) row {
+	verdict := r.Level.String()
+	if !listened && r.Live && r.Level == check.Unknown {
+		verdict, r.Advice = "In progress", "" // too early for advice
+	}
 	lines := []string{r.Name + ": " + r.Found}
 	if r.Advice != "" {
 		lines = append(lines, r.Advice)
@@ -222,7 +220,7 @@ func rowOf(r check.Result) row {
 	if r.About != "" {
 		lines = append(lines, "", r.About)
 	}
-	return row{Level: r.Level, Verdict: r.Level.String(), Name: r.Name, Found: r.Found, Detail: strings.Join(lines, "\n")}
+	return row{Level: r.Level, Verdict: verdict, Name: r.Name, Found: r.Found, Detail: strings.Join(lines, "\n")}
 }
 
 // flowsOf names the flows to and from this PC.
@@ -252,7 +250,7 @@ func statusOf(e examination) string {
 	return "dantecheck only reads and listens. It never changes a setting."
 }
 
-func bannerOf(e examination, problem error, now time.Time) banner {
+func bannerOf(e examination, problem error) banner {
 	switch {
 	case problem != nil:
 		return banner{Level: check.Bad, Title: "Error", Text: check.Sentence(strings.TrimSuffix(problem.Error(), ".")) + "."}
@@ -273,7 +271,7 @@ func bannerOf(e examination, problem error, now time.Time) banner {
 		return banner{Title: "Stress test running", Text: fmt.Sprintf("Phase %d of %d. Click Stop to end the test.", min(len(e.Tested)+1, len(e.Planned)), len(e.Planned)),
 			Now: len(e.Tested), Max: len(e.Planned)}
 	}
-	length, left := e.Until.Sub(e.Started), max(0, e.Until.Sub(now)).Round(time.Second)
+	length, left := e.Until.Sub(e.Started), max(0, time.Until(e.Until)).Round(time.Second)
 	return banner{Title: "Listening to the Dante network", Text: check.Duration(left) + " left.",
 		Now: int((length - left) / time.Second), Max: int(length / time.Second)}
 }
