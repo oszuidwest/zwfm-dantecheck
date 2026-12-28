@@ -38,7 +38,7 @@ const refresh = async () => {
     const response = await fetch('/', { signal: AbortSignal.timeout(5000) });
     if (!response.ok) throw new Error(response.status);
     const page = new DOMParser().parseFromString(await response.text(), 'text/html');
-    for (const id of ['controls', 'verdict', 'more']) swap(document.getElementById(id), page.getElementById(id));
+    for (const id of ['controls', 'verdict', 'other', 'more']) swap(document.getElementById(id), page.getElementById(id));
     updateList(document.getElementById('list'), page.getElementById('list'));
     if (page.body.dataset.busy) document.body.dataset.busy = page.body.dataset.busy;
     else delete document.body.dataset.busy;

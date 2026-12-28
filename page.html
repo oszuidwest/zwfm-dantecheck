@@ -37,7 +37,7 @@
 {{if not .Ended.IsZero}}<p class="when">Adapter {{.Adapter}}, {{clock .Started}} to {{clock .Ended}}</p>{{end}}
 {{if .Banner.Max}}<progress value="{{.Banner.Now}}" max="{{.Banner.Max}}"></progress>{{end}}
 </section>
-<section class="conclusion other" role="status">
+<section id="other" class="conclusion" role="status">
 <h1>Not checked yet</h1>
 <p>Click Run check to check this adapter.{{if .Results}} The last results are for adapter {{.Adapter}}.{{end}}</p>
 </section>
