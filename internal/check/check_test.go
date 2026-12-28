@@ -165,7 +165,7 @@ func TestRecountWithoutAdapter(t *testing.T) {
 
 func TestDropsUntil(t *testing.T) {
 	t.Parallel()
-	for now, want := range map[Drops]uint64{{Discards: 4}: 0, {Discards: 4, Errors: 3}: 3, {Discards: 1, Errors: 1}: 2} { // at last it started again
+	for now, want := range map[Drops]uint64{{Discards: 4}: 0, {Discards: 4, Errors: 3}: 3, {Discards: 1}: 1} { // at last it started again
 		if got := (Drops{Discards: 3, Errors: 1}).until(now); got != want {
 			t.Errorf("to %+v: %d", now, got)
 		}
