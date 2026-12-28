@@ -147,14 +147,9 @@ func readFlowControl(key registry.Key) (Setting, error) {
 // readSetting reads a setting of the Advanced tab, with the name shown there, which is in the
 // language of Windows. If the driver has no name for it, name is used.
 func readSetting(adapter registry.Key, value, name string) Setting {
-	s := Setting{Name: name}
-	s.Value, _, _ = adapter.GetStringValue(value)
-	if k, err := registry.OpenKey(adapter, `Ndi\params\`+value, registry.QUERY_VALUE); err == nil {
-		defer func() { _ = k.Close() }()
-		shown, _, _ := k.GetStringValue("ParamDesc")
-		s.Name = cmp.Or(shown, name)
-	}
-	return s
+	v, _, _ := adapter.GetStringValue(value)
+	shown, _ := readValue(adapter, `Ndi\params\`+value, "ParamDesc", registry.Key.GetStringValue)
+	return Setting{cmp.Or(shown, name), v}
 }
 
 // adapterKey opens the registry key with the settings of the adapter.
@@ -189,11 +184,11 @@ func readDriver(adapter registry.Key) (Driver, error) {
 	if err != nil {
 		return Driver{}, fmt.Errorf("read the device ID of the adapter: %w", err)
 	}
-	service, err := readString(enumPath+device, "Service")
+	service, err := readValue(registry.LOCAL_MACHINE, enumPath+device, "Service", registry.Key.GetStringValue)
 	if err != nil {
 		return Driver{}, err
 	}
-	image, err := readString(servicePath+service, "ImagePath")
+	image, err := readValue(registry.LOCAL_MACHINE, servicePath+service, "ImagePath", registry.Key.GetStringValue)
 	if err != nil {
 		return Driver{}, err
 	}
@@ -209,17 +204,22 @@ func readDriver(adapter registry.Key) (Driver, error) {
 	return d, nil
 }
 
-func readString(path, name string) (string, error) {
-	k, err := registry.OpenKey(registry.LOCAL_MACHINE, path, registry.QUERY_VALUE)
-	if err != nil {
-		return "", fmt.Errorf("read the registry, %s: %w", name, err)
+var errNoValue = errors.New("the setting was not found")
+
+// readValue reads one value of a key with get. Without that value, the error is errNoValue.
+func readValue[T any](root registry.Key, path, name string, get func(registry.Key, string) (T, uint32, error)) (v T, err error) {
+	k, err := registry.OpenKey(root, path, registry.QUERY_VALUE)
+	if err == nil {
+		v, _, err = get(k, name)
+		_ = k.Close()
+		if errors.Is(err, registry.ErrNotExist) {
+			err = errNoValue
+		}
 	}
-	defer func() { _ = k.Close() }()
-	v, _, err := k.GetStringValue(name)
 	if err != nil {
-		return "", fmt.Errorf("read the registry, %s: %w", name, err)
+		err = fmt.Errorf("read the registry, %s: %w", name, err)
 	}
-	return v, nil
+	return v, err
 }
 
 // imagePath turns the location that Windows stores for a driver into a normal path.
@@ -288,10 +288,7 @@ func (f *Facts) readPower() {
 	can, errCan := hibernates()
 	f.FastBoot = From(false, errCan)
 	if can { // otherwise fast startup does nothing
-		v, found, err := readNumber(registry.LOCAL_MACHINE, bootPath, "HiberbootEnabled")
-		if err == nil && !found {
-			err = errors.New("the setting was not found")
-		}
+		v, err := readValue(registry.LOCAL_MACHINE, bootPath, "HiberbootEnabled", registry.Key.GetIntegerValue)
 		f.FastBoot = From(v != 0, err)
 	}
 	var id *windows.GUID
@@ -330,24 +327,11 @@ func hibernates() (bool, error) {
 // readThrottle reads whether Windows limits network traffic while audio plays. That is the
 // default, also without a value. Only ffffffff turns it off.
 func readThrottle(root registry.Key, path string) (bool, error) {
-	v, found, err := readNumber(root, path, "NetworkThrottlingIndex")
-	return !found || v != 0xffffffff, err
-}
-
-func readNumber(root registry.Key, path, name string) (v uint64, found bool, err error) {
-	k, err := registry.OpenKey(root, path, registry.QUERY_VALUE)
-	if err != nil {
-		return 0, false, fmt.Errorf("read the registry, %s: %w", name, err)
+	v, err := readValue(root, path, "NetworkThrottlingIndex", registry.Key.GetIntegerValue)
+	if errors.Is(err, errNoValue) {
+		return true, nil
 	}
-	defer func() { _ = k.Close() }()
-	v, _, err = k.GetIntegerValue(name)
-	if errors.Is(err, registry.ErrNotExist) {
-		return 0, false, nil
-	}
-	if err != nil {
-		return 0, false, fmt.Errorf("read the registry, %s: %w", name, err)
-	}
-	return v, true, nil
+	return v != 0xffffffff, err
 }
 
 var (
@@ -420,23 +404,13 @@ func readSoundcard() (stopped []string, err error) {
 }
 
 func coreTimes() ([]coreTime, error) {
-	// SYSTEM_PROCESSOR_PERFORMANCE_INFORMATION. The kernel time includes the idle time.
-	type info struct {
-		idle, kernel, user, dpc, interrupt int64
-		interrupts                         uint32
-		_                                  uint32
-	}
-	rows := make([]info, 256)
+	rows := make([]coreTime, 256)
 	var size uint32
 	err := windows.NtQuerySystemInformation(windows.SystemProcessorPerformanceInformation, unsafe.Pointer(&rows[0]), uint32(len(rows))*uint32(unsafe.Sizeof(rows[0])), &size)
 	if err != nil {
 		return nil, fmt.Errorf("read the processor load: %w", err)
 	}
-	var cores []coreTime
-	for _, r := range rows[:size/uint32(unsafe.Sizeof(rows[0]))] {
-		cores = append(cores, coreTime{r.idle, r.kernel + r.user})
-	}
-	return cores, nil
+	return rows[:size/uint32(unsafe.Sizeof(rows[0]))], nil
 }
 
 var setThreadAffinityMask = windows.NewLazySystemDLL("kernel32.dll").NewProc("SetThreadAffinityMask")

@@ -114,7 +114,8 @@ func TestJudge(t *testing.T) {
 		{"PC without Dante", func(f *Facts) { f.Network.Value = dante.Snapshot{Missing: "Not heard"} }, "Latency", Unknown, "Not heard"},
 		{"Dante on this PC is gone", func(f *Facts) { f.Network.Value.Up, f.Network.Value.Missing = false, "Gone" }, "Latency", Bad, "Gone"},
 		{"no latency", flows("Latency", dante.Flow{}), "Latency", Unknown, "Latency unknown"},
-		{"setting unknown", flows("Setting", dante.Flow{Peak: 2 * ms}, dante.Flow{Peak: ms}), "Latency", Unknown, "Peak latency 2.0 ms"},
+		{"setting unknown", flows("Setting", dante.Flow{Peak: 2 * ms}, dante.Flow{Peak: ms}), "Latency", Unknown, "Up to 2.0 ms with an unknown setting"},
+		{"one setting unknown", flows("Setting", dante.Flow{Peak: 8 * ms}, dante.Flow{Peak: ms}, measured(2*ms, 0, 0)), "Latency", Unknown, "Up to 20% of the latency setting (2.0 ms), up to 8.0 ms with an unknown setting, 0 new late packets reported"},
 		{"setting unknown, but late", flows("Setting", dante.Flow{Peak: ms, NewLate: 1}), "Latency", Bad, "1 new late"},
 		{"not complete", flows("Something", measured(ms, 0, 0)), "Latency", Unknown, "0 new late"},
 		{"not complete, little headroom", flows("Something", measured(5*ms, 0, 0)), "Latency", Warning, "50%"},
@@ -124,7 +125,7 @@ func TestJudge(t *testing.T) {
 		{"no headroom", flows("", measured(10*ms, 0, 0)), "Latency", Bad, "100%"},
 		{"late now", flows("", measured(ms, 9, 2), measured(ms, 0, 1)), "Latency", Bad, "2 flows. Up to 10% of the latency setting (1.0 ms), 3 new late packets reported"},
 		{"late earlier", flows("", measured(ms, 7, 0)), "Latency", Warning, "0 new late"},
-		{"late earlier, setting unknown", flows("Setting", dante.Flow{Peak: ms, Late: 7, Counted: true}), "Latency", Warning, "Peak latency 1.0 ms"},
+		{"late earlier, setting unknown", flows("Setting", dante.Flow{Peak: ms, Late: 7, Counted: true}), "Latency", Warning, "Up to 1.0 ms with an unknown setting"},
 		{"late earlier, old count", flows("Old", dante.Flow{Peak: ms, Limit: 10 * ms, Late: 7}), "Latency", Unknown, "0 new late"},
 		{"listening failed", func(f *Facts) {
 			f.Network.Value.ListenFailed, f.Network.Value.Up = true, false

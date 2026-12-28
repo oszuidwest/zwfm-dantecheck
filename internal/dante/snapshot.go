@@ -134,7 +134,7 @@ func (n *Network) missing(s Snapshot, hidden bool) string {
 		case f.Peak == 0:
 			return "No latency measured for " + f.Name()
 		case f.Limit == 0:
-			return fmt.Sprintf("The latency setting could not be read for %s, with a peak latency of %s", f.Name(), f.Peak.Round(time.Millisecond/10))
+			return "The latency setting could not be read for " + f.Name()
 		}
 	}
 	return ""

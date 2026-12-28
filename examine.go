@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"sync"
 	"time"
 
 	"github.com/oszuidwest/zwfm-dantecheck/internal/check"
@@ -59,10 +58,7 @@ func examine(ctx context.Context, o options, e examination, show func(examinatio
 	if err != nil {
 		return err
 	}
-	listening, stop := context.WithCancel(ctx)
-	var wg sync.WaitGroup
-	defer func() { stop(); wg.Wait() }()
-	wg.Go(func() { network.Run(listening) })
+	defer network.Start(ctx)()
 
 	facts := check.Collect(o.adapter)
 	log := check.NewWatch(time.Now()) // after reading the PC, because that can take a while

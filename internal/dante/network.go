@@ -79,8 +79,9 @@ func NewNetwork(a Adapter, groups Groups) (*Network, error) {
 	return &Network{id: id, groups: groups, adapter: a, devices: map[string]*device{}, announced: map[string]*announcement{}}, nil
 }
 
-// Run listens until ctx stops.
-func (n *Network) Run(ctx context.Context) {
+// Start listens until ctx stops, or until the caller calls stop, which waits for the end.
+func (n *Network) Start(ctx context.Context) (stop func()) {
+	ctx, cancel := context.WithCancel(ctx)
 	var wg sync.WaitGroup
 	wg.Go(func() { n.discover(ctx) })
 	wg.Go(func() {
@@ -88,13 +89,15 @@ func (n *Network) Run(ctx context.Context) {
 			n.readDevices(ctx)
 		}
 	})
-	for ctx.Err() == nil {
-		if err := n.listen(ctx); err != nil && ctx.Err() == nil {
-			n.fail(err)
-			Sleep(ctx, retryAfter)
+	wg.Go(func() {
+		for ctx.Err() == nil {
+			if err := n.listen(ctx); err != nil && ctx.Err() == nil {
+				n.fail(err)
+				Sleep(ctx, retryAfter)
+			}
 		}
-	}
-	wg.Wait()
+	})
+	return func() { cancel(); wg.Wait() }
 }
 
 // Restart begins a new measurement. What we know about the devices stays.

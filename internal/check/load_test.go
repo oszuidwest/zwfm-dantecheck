@@ -63,11 +63,12 @@ func TestLoadJudges(t *testing.T) {
 	cancelled, cancel := context.WithCancel(t.Context())
 	cancel()
 	short, long := Phase{Length: ms}, Phase{Length: time.Hour}
-	onDisk := Phase{Length: 300 * ms, kind: disk} // in a folder that does not exist
+	onDisk := Phase{Length: 300 * ms, writers: 4} // in a folder that does not exist
 	good, late := fakeNetwork{audio(ms, 0)}, fakeNetwork{audio(ms, 1)}
 	gone := audio(ms, 3) // listening fails after the late packet
 	gone.ListenFailed, gone.Missing, gone.Flows[0].Counted = true, "Gone", false
 	others := dante.Snapshot{Missing: "Gone", Others: gone.Flows}
+	alsoOthers := func(s dante.Snapshot) fakeNetwork { s.Others = gone.Flows; return fakeNetwork{s} }
 	for _, c := range []struct {
 		name    string
 		ctx     context.Context
@@ -76,10 +77,12 @@ func TestLoadJudges(t *testing.T) {
 		stop    bool
 		phases  int // of the two
 		want    Level
-		advice  string
+		text    string
 	}{
-		{"little headroom", t.Context(), short, fakeNetwork{audio(5*ms, 0)}, true, 2, Warning, "headroom"},
+		{"little headroom", t.Context(), short, fakeNetwork{audio(5*ms, 0)}, true, 2, Warning, "Up to 50% of the latency setting (5.0 ms), 0 new late"},
 		{"late on other flows", t.Context(), short, fakeNetwork{others}, true, 2, Warning, "3 new late packets on flows not known to be from or to this PC. Gone."},
+		{"late on other flows only", t.Context(), short, alsoOthers(good[0]), true, 2, Warning, "At the same time, receivers reported 3 new late packets"},
+		{"late here and on other flows", t.Context(), short, alsoOthers(late[0]), false, 2, Bad, "Audio may drop out. At the same time, receivers reported 3"},
 		{"load fails", t.Context(), onDisk, good, true, 2, Unknown, "The load failed"},
 		{"load fails, but late", t.Context(), onDisk, late, false, 2, Bad, "Audio may drop out. The load failed"},
 		{"no load on a core, but late", t.Context(), Phase{Length: ms, full: true}, late, false, 2, Bad, "Late packets"},
@@ -96,7 +99,7 @@ func TestLoadJudges(t *testing.T) {
 		l := Load{Dir: filepath.Join(t.TempDir(), "missing"), StopLate: c.stop, Network: &c.network}
 		l.Run(c.ctx, []Phase{c.phase, short}, func(r Result) { results = append(results, r) })
 		stopped := strings.Contains(results[0].Advice, "The test stopped here.")
-		if stopped != (c.stop && c.phases == 1) || len(results) != c.phases || results[0].Level != c.want || !strings.Contains(results[0].Advice, c.advice) {
+		if stopped != (c.stop && c.phases == 1) || len(results) != c.phases || results[0].Level != c.want || !strings.Contains(results[0].Found+" "+results[0].Advice, c.text) {
 			t.Errorf("%s: %+v", c.name, results)
 		}
 	}

@@ -17,24 +17,17 @@ import (
 	"github.com/oszuidwest/zwfm-dantecheck/internal/dante"
 )
 
-type kind int
-
-const (
-	compute kind = iota
-	memory
-	disk
-	programs
-)
-
 // Phase is one kind of load.
 type Phase struct {
 	Name   string
 	Length time.Duration
 
-	kind    kind
-	threads int           // per core
-	on, off time.Duration // without off, a thread never rests
-	full    bool          // should keep every core busy
+	threads  int           // per core
+	on, off  time.Duration // without off, a thread never rests
+	memory   int           // bytes that every thread copies, instead of calculating
+	programs bool          // start programs instead of calculating
+	writers  int           // extra threads that write to the disk
+	full     bool          // should keep every core busy
 }
 
 // Phases returns all phases of the stress test.
@@ -47,18 +40,15 @@ func Phases() []Phase {
 		{Name: "Overload", Length: short, threads: 4, full: true},
 		{Name: "Bursts", Length: short, threads: 2, on: 300 * ms, off: 700 * ms},
 		{Name: "Rapid switching", Length: short, threads: 2, on: 20 * ms, off: 20 * ms},
-		{Name: "Memory", Length: short, kind: memory, threads: 1, full: true},
-		{Name: "Disk and bursts", Length: short, kind: disk, threads: 2, on: 300 * ms, off: 700 * ms},
-		{Name: "Starting programs", Length: short, kind: programs, threads: 1},
+		{Name: "Memory", Length: short, threads: 1, memory: 32 << 20, full: true},
+		{Name: "Disk and bursts", Length: short, threads: 2, on: 300 * ms, off: 700 * ms, writers: 4},
+		{Name: "Starting programs", Length: short, threads: 1, programs: true},
 		{Name: "All cores, 90 s", Length: 90 * time.Second, threads: 1, full: true},
 	}
 }
 
 // readEvery is how soon the test stops after a late packet.
 const readEvery = 250 * time.Millisecond
-
-// diskThreads is how many threads write to the disk. The others calculate.
-const diskThreads = 4
 
 // Load is the stress test.
 type Load struct {
@@ -107,15 +97,16 @@ func (l Load) phase(ctx context.Context, p Phase) (r Result, stopped bool) {
 	if busyErr == nil {
 		r.Found += fmt.Sprintf(", quietest core %d%%", int(busy))
 	}
-	switch others := newLate(s.Others); {
-	case r.Level == Bad:
-	case others > 0:
-		r.Level, r.Advice = Warning, "At the same time, receivers reported "+count(int(others), "new late packet", "new late packets")+" on flows not known to be from or to this PC."
-	case r.Level == Warning:
+	switch {
+	case r.Level > Unknown: // a problem counts, whatever else went wrong
 	case ctx.Err() != nil:
 		r.Level, r.Advice = Unknown, "Cancelled."
 	case r.Level == Good && p.full && (busyErr != nil || busy < 95):
 		r.Level, r.Advice = Unknown, "Could not confirm a full load on every core, so this phase proves nothing."
+	}
+	if others := newLate(s.Others); others > 0 {
+		r.Level = max(r.Level, Warning)
+		r.Advice = explain(r.Advice, "At the same time, receivers reported "+count(int(others), "new late packet", "new late packets")+" on flows not known to be from or to this PC")
 	}
 	if loadErr != nil {
 		r.Level, r.Advice = max(r.Level, Unknown), explain(r.Advice, "The load failed: "+loadErr.Error())
@@ -138,24 +129,27 @@ func quietest(before []coreTime, err error) (float64, error) {
 	}
 	lowest := 100.0
 	for i := range min(len(before), len(after)) {
-		if total := after[i].total - before[i].total; total > 0 {
+		if total := after[i].total() - before[i].total(); total > 0 {
 			lowest = min(lowest, 100-100*float64(after[i].idle-before[i].idle)/float64(total))
 		}
 	}
 	return lowest, nil
 }
 
-// coreTime is the time of a core since startup.
-type coreTime struct{ idle, total int64 }
+// coreTime is the time of a core since startup, as Windows returns it in
+// SYSTEM_PROCESSOR_PERFORMANCE_INFORMATION. The kernel time includes the idle time.
+type coreTime struct {
+	idle, kernel, user int64
+	_                  [24]byte
+}
+
+func (c coreTime) total() int64 { return c.kernel + c.user }
 
 // burden loads the PC until ctx stops. Every thread is tied to a core. Otherwise Windows puts
 // background work on the efficiency cores only, and the test is too light.
 func (l Load) burden(ctx context.Context, p Phase) error {
 	cores := runtime.NumCPU()
-	count := cores * p.threads
-	if p.kind == disk {
-		count += diskThreads
-	}
+	count := cores*p.threads + p.writers
 	// Without this, Go never runs more threads at once than there are cores.
 	old := runtime.GOMAXPROCS(cores + count)
 	defer runtime.GOMAXPROCS(old)
@@ -180,11 +174,11 @@ func (l Load) burden(ctx context.Context, p Phase) error {
 func (l Load) work(ctx context.Context, p Phase, nr int, begin time.Time) error {
 	var from, to, block []byte
 	switch {
-	case p.kind == memory:
-		from, to = make([]byte, 32<<20), make([]byte, 32<<20)
-	case p.kind == disk && nr < diskThreads:
+	case nr < p.writers:
 		block = make([]byte, 4<<20)
 		_, _ = rand.Read(block) // never fails
+	case p.memory > 0:
+		from, to = make([]byte, p.memory), make([]byte, p.memory)
 	}
 	x := 1.0
 	for ctx.Err() == nil {
@@ -196,9 +190,9 @@ func (l Load) work(ctx context.Context, p Phase, nr int, begin time.Time) error 
 			}
 		case p.off > 0 && since%(p.on+p.off) >= p.on:
 			dante.Sleep(ctx, p.on+p.off-since%(p.on+p.off))
-		case p.kind == memory:
+		case from != nil:
 			copy(to, from)
-		case p.kind == programs:
+		case p.programs:
 			if err := runProgram(ctx); err != nil {
 				return err
 			}
@@ -234,9 +228,6 @@ func writeAndRead(ctx context.Context, name string, block []byte) (err error) {
 	if err := f.Sync(); err != nil {
 		return err
 	}
-	if _, err := f.Seek(0, io.SeekStart); err != nil {
-		return err
-	}
-	_, err = io.Copy(io.Discard, f)
+	_, err = io.Copy(io.Discard, io.NewSectionReader(f, 0, math.MaxInt64))
 	return err
 }

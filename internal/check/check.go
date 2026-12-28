@@ -416,21 +416,22 @@ func newLate(flows []dante.Flow) (late uint32) {
 // judgeFlows judges the flows of this PC.
 func judgeFlows(s dante.Snapshot) (level Level, found, advice string) {
 	var worst dante.Flow
+	var unset time.Duration // the peak of the flows with an unknown setting
 	for _, f := range s.Flows {
-		if f.Used() > worst.Used() || worst.Used() == 0 && f.Peak > worst.Peak {
+		if f.Limit == 0 {
+			unset = max(unset, f.Peak)
+		} else if f.Used() > worst.Used() {
 			worst = f
 		}
 	}
 	late := newLate(s.Flows)
-	switch {
-	case worst.Used() > 0: // rounded down, so the number fits the color
-		found = fmt.Sprintf("Up to %d%% of the latency setting (%s)", int(worst.Used()), Milliseconds(worst.Peak))
-	case worst.Peak > 0:
-		found = "Peak latency " + Milliseconds(worst.Peak)
-	default:
-		found = "Latency unknown"
+	if worst.Peak > 0 { // rounded down, so the number fits the color
+		found = fmt.Sprintf("up to %d%% of the latency setting (%s), ", int(worst.Used()), Milliseconds(worst.Peak))
 	}
-	found += ", " + count(int(late), "new late packet", "new late packets") + " reported"
+	if unset > 0 {
+		found += "up to " + Milliseconds(unset) + " with an unknown setting, "
+	}
+	found = Sentence(cmp.Or(found, "latency unknown, ") + count(int(late), "new late packet", "new late packets") + " reported")
 	switch level = Timing(late, worst.Used(), s.Missing == ""); level {
 	case Bad:
 		advice = "Late packets were reported or latency reached the limit. Audio may drop out."

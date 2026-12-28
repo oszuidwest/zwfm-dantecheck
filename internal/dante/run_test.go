@@ -2,7 +2,6 @@ package dante_test
 
 import (
 	"context"
-	"sync"
 	"testing"
 	"time"
 
@@ -22,9 +21,8 @@ func follow(t *testing.T, change func(*dante.Adapter), ok func(dante.Snapshot) b
 		t.Fatal(err)
 	}
 	ctx, stop := context.WithTimeout(t.Context(), 20*time.Second)
-	var wg sync.WaitGroup
-	defer func() { stop(); wg.Wait() }()
-	wg.Go(func() { n.Run(ctx) })
+	defer stop()
+	defer n.Start(ctx)()
 	for {
 		s := n.Snapshot()
 		if !s.ListenFailed && ok(s) {

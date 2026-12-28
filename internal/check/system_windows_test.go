@@ -174,7 +174,7 @@ func TestCoreTimes(t *testing.T) {
 	}
 	after, err := coreTimes()
 	must(t, err)
-	total, idle := after[0].total-before[0].total, after[0].idle-before[0].idle
+	total, idle := after[0].total()-before[0].total(), after[0].idle-before[0].idle
 	if total <= 0 || float64(idle) > 0.5*float64(total) {
 		t.Errorf("the tied core was idle for %d of %d", idle, total)
 	}
