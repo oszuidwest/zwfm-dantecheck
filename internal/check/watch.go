@@ -97,6 +97,9 @@ func (w *Watch) Add(now time.Time, s dante.Snapshot, err error) bool {
 	w.during("listen", problem, Unknown, now, now)
 	if err != nil {
 		w.resumed = now
+		for i := range w.flows {
+			w.flows[i].Counted = false
+		}
 		return w.changed
 	}
 

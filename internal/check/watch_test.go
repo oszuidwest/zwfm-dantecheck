@@ -2,6 +2,7 @@ package check
 
 import (
 	"errors"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -179,6 +180,9 @@ func TestWatchSilenceWithoutListening(t *testing.T) {
 	run(time.Hour, dante.Snapshot{}, errors.New("adapter gone"))
 	if got := texts(w); !strings.Contains(got, "Mixer sent no Dante status messages, for ") || strings.Contains(got, "messages, for 1 h") {
 		t.Error("we cannot hear who is silent without listening:", got)
+	}
+	if slices.ContainsFunc(w.Flows(), func(f dante.Flow) bool { return f.Counted }) {
+		t.Errorf("without listening, no count is recent: %+v", w.Flows())
 	}
 }
 
