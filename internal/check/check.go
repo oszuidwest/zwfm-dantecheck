@@ -425,7 +425,7 @@ func judgeFlows(s dante.Snapshot) (level Level, found, advice string) {
 	found = Sentence(cmp.Or(found, "no latency measured, ") + count(int(late), "new late packet", "new late packets") + " reported")
 	switch level = Timing(late, worst.Used(), s.Missing == ""); level {
 	case Bad:
-		advice = "The latency is too high. Audio may drop out."
+		advice = "Audio may drop out."
 	case Warning:
 		advice = "Keep the peak latency below 50% of the latency setting."
 	}

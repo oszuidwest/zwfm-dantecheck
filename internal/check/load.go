@@ -111,7 +111,7 @@ func (l Load) phase(ctx context.Context, p Phase) (r Result, stopped bool) {
 	}
 	if others := newLate(s.Others); others > 0 {
 		r.Level = max(r.Level, Warning)
-		r.Advice = explain(r.Advice, count(int(others), "new late packet", "new late packets")+" on flows with no known link to this PC")
+		r.Advice = explain(r.Advice, count(int(others), "new late packet", "new late packets")+" on other flows, with no known link to this PC")
 	}
 	if loadErr != nil {
 		r.Level, r.Advice = max(r.Level, Unknown), explain(r.Advice, "The load failed: "+loadErr.Error())
