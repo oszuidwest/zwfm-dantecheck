@@ -135,17 +135,18 @@ func TestWatchLearnsNames(t *testing.T) {
 	run(time.Second, dante.Snapshot{Others: []dante.Flow{late}}, nil)
 	run(2*time.Minute, dante.Snapshot{Others: []dante.Flow{late}}, nil)
 	late.Sender = "PC"
-	run(3*time.Minute, dante.Snapshot{Flows: []dante.Flow{late}}, nil)
+	run(4*time.Minute, dante.Snapshot{Others: []dante.Flow{late}}, nil)
+	run(6*time.Minute, dante.Snapshot{Flows: []dante.Flow{late}}, nil)
 	if got := texts(w); got != "28 Dec 22:00:01  PC to Mixer, flow 2: 3 late packets, latency up to 2.0 ms" || w.Result().Level != Bad {
 		t.Error(got, w.Result())
 	}
 	late.Sender = dante.UnknownSender // no answer for a moment
-	run(4*time.Minute, dante.Snapshot{Others: []dante.Flow{late}}, nil)
+	run(7*time.Minute, dante.Snapshot{Others: []dante.Flow{late}}, nil)
 	if got := texts(w); !strings.Contains(got, "  PC to Mixer") {
 		t.Error("the name is forgotten:", got)
 	}
 	late.Sender = "Player" // a new subscription
-	run(5*time.Minute, dante.Snapshot{Others: []dante.Flow{late}}, nil)
+	run(8*time.Minute, dante.Snapshot{Others: []dante.Flow{late}}, nil)
 	if got := texts(w); !strings.Contains(got, "  PC to Mixer") {
 		t.Error("the old event got a new name:", got)
 	}

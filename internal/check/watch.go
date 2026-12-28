@@ -128,8 +128,10 @@ func (w *Watch) addLate(now time.Time, f dante.Flow, level Level, prefix string)
 	e := Event{Time: now, End: now, Level: level, Text: prefix + f.Name(), Late: added, Peak: f.Latency}
 	if last := w.latest[key]; last != nil {
 		recent := now.Sub(last.End) < sameIncident
-		// At first the name is not known yet. Later, another device can use the same flow number.
-		if f.Sender != dante.UnknownSender && (recent || strings.Contains(last.Text, dante.UnknownSender)) {
+		// At first it is not known who the sender is, or that it is this PC. Later, another device
+		// can use the same flow number.
+		learned := strings.Contains(last.Text, dante.UnknownSender) || level == Bad && strings.HasSuffix(last.Text, f.Name())
+		if f.Sender != dante.UnknownSender && (recent || learned) {
 			last.Level, last.Text = e.Level, e.Text
 			w.raise(e.Level)
 		}
