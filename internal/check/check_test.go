@@ -121,6 +121,7 @@ func TestJudge(t *testing.T) {
 		{"not complete, little headroom", flows("Something", measured(5*ms, 0, 0)), "Latency", Warning, "50%"},
 		{"not complete, late", flows("Something", measured(ms, 0, 1)), "Latency", Bad, "1 new late"},
 		{"the flow with the least headroom", flows("", measured(4*ms, 0, 0), dante.Flow{Peak: 3 * ms, Limit: 6 * ms}, dante.Flow{Peak: 5 * ms}, measured(ms, 0, 0)), "Latency", Warning, "Up to 50% of the latency setting (3.0 ms)"},
+		{"setting unknown, other flow tight", flows("Setting", measured(6*ms, 0, 0), dante.Flow{Peak: ms}), "Latency", Warning, "60%"},
 		{"rounds down", flows("", measured(4979*time.Microsecond, 0, 0)), "Latency", Good, "Up to 49%"},
 		{"no headroom", flows("", measured(10*ms, 0, 0)), "Latency", Bad, "100%"},
 		{"late now", flows("", measured(ms, 9, 2), measured(ms, 0, 1)), "Latency", Bad, "2 flows. Up to 10% of the latency setting (1.0 ms), 3 new late packets reported"},
