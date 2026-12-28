@@ -35,6 +35,7 @@ type examination struct {
 	Adapter  string // empty: not started yet
 	Started  time.Time
 	Until    time.Time // when listening ends
+	Ended    time.Time // zero while it runs
 	Listened bool      // listening is over
 	Results  []check.Result
 	Planned  []check.Phase
@@ -96,7 +97,7 @@ func examine(ctx context.Context, o options, e examination, show func(examinatio
 	if len(o.phases) > 0 && ctx.Err() == nil {
 		err = stress(ctx, network, o, &e, show)
 	}
-	e.Stopped, e.Done = ctx.Err() != nil, true
+	e.Stopped, e.Done, e.Ended = ctx.Err() != nil, true, time.Now()
 	show(e)
 	return err
 }

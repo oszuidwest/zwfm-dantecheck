@@ -73,7 +73,7 @@ func TestPage(t *testing.T) {
 	contains(t, text, "Listening to the Dante network", "data-busy", "Stop")
 
 	text = wait(t, get, "data-busy", false)
-	contains(t, text, "Other flow, ", " to MIXER, flow 1: ", "<h2>Network adapter</h2>", "<h2>Dante</h2>", " to ", `class="meter`, `aria-label="About Latency"`, "Run again", "Start watch", "Start stress test", "Audio that may drop out during the test: <b>", "MIXER to STUDIO-PC")
+	contains(t, text, "Other flow, ", " to MIXER, flow 1: ", ">Checks OK: ", " to ", `class="meter`, `aria-label="About Latency"`, "Adapter "+o.adapter.Name+", ", ">Run check</button>", "Start watch", "Start stress test", "Audio that may drop out during the test: <b>", "MIXER to STUDIO-PC")
 	if strings.Contains(text, "Quiet") {
 		t.Error("the stress test ran without a request")
 	}
@@ -104,7 +104,7 @@ func TestPageStops(t *testing.T) {
 	p, get := browse(t, o)
 	get("/start", url.Values{"adapter": {o.adapter.Name}})
 	_, text := get("/stop", url.Values{})
-	contains(t, text, "<h1>Stopped</h1>", "Run again")
+	contains(t, text, "These are the results so far.", ">Run check</button>")
 	_, text = get("/start", url.Values{"adapter": {"does not exist"}})
 	contains(t, text, "The check failed", "does not exist")
 
@@ -125,7 +125,7 @@ func TestPageWatches(t *testing.T) {
 	text := wait(t, get, "3 flows. Up to 42%", true) // this PC and its flows are known
 	contains(t, text, "Watching the Dante network", `data-busy="2000"`, "Report: "+o.reports)
 	_, text = get("/stop", url.Values{})
-	contains(t, text, "<h2>Watch</h2>", "Measured for", "Start watch")
+	contains(t, text, `data-name="Events"`, "Measured for", "Start watch")
 	if strings.Contains(text, "<h1>Stopped</h1>") {
 		t.Error("a watch should end with a normal verdict")
 	}
@@ -219,17 +219,20 @@ func TestBanner(t *testing.T) {
 	t.Parallel()
 	result := func(name string, level check.Level) check.Result { return check.Result{Name: name, Level: level} }
 	good, slow, broken := result("Address", check.Good), result("Power plan", check.Warning), result("Link speed", check.Bad)
+	late := check.Result{Name: "Latency", Level: check.Bad, Symptom: true}
 	for _, c := range []struct {
 		e           examination
 		class, text string
 	}{
 		{examination{Done: true, Results: []check.Result{good}}, "ok", "No problems found"},
-		{examination{Done: true, Results: []check.Result{good, slow}}, "warning", "Check: Power plan."},
-		{examination{Done: true, Results: []check.Result{slow, broken}}, "critical", "Fix first: Link speed."},
-		{examination{Done: true, Results: []check.Result{good}, Tested: []check.Result{broken, broken}}, "critical", "Link speed and Link speed"},
-		{examination{Done: true, Results: []check.Result{good, result("Driver", check.Unknown)}}, "", "Unknown: Driver."},
-		{examination{Done: true, Stopped: true, Results: []check.Result{good, slow}}, "", "results so far"},
-		{examination{Done: true, Stopped: true, Watch: true, Results: []check.Result{result("Events", check.Warning), good}}, "warning", "Check: Events."},
+		{examination{Done: true, Results: []check.Result{good, slow}}, "warning", "Warnings: 1."},
+		{examination{Done: true, Results: []check.Result{slow, broken}}, "critical", "Problems: 1, warnings: 1."},
+		{examination{Done: true, Results: []check.Result{slow, broken, late}}, "critical", "Fix first: Link speed, Power plan. Then"},
+		{examination{Done: true, Results: []check.Result{good}, Tested: []check.Result{{Symptom: true}, late, {Symptom: true}}}, "critical", "No other check shows a cause"},
+		{examination{Done: true, Results: []check.Result{good, result("Driver", check.Unknown)}}, "", "Unknown: 1."},
+		{examination{Done: true, Stopped: true, Results: []check.Result{good}}, "", "results so far. No problems found"},
+		{examination{Done: true, Stopped: true, Results: []check.Result{good, slow}}, "warning", "results so far. Start"},
+		{examination{Done: true, Stopped: true, Watch: true, Results: []check.Result{result("Events", check.Warning), good}}, "warning", "Warnings: 1."},
 		{examination{Watch: true, Results: []check.Result{broken}}, "", "Click Stop"},
 		{examination{Watch: true, Results: []check.Result{{Level: check.Bad, Found: "2 late", Flows: []dante.Flow{{}}}}}, "critical", "2 late."},
 	} {
@@ -238,6 +241,16 @@ func TestBanner(t *testing.T) {
 			t.Errorf("%+v gave %+v", c.e, b)
 		}
 	}
+}
+
+func TestPageAdapterGone(t *testing.T) {
+	t.Parallel()
+	var text strings.Builder
+	p := page{latest: examination{Adapter: "Dante", Done: true}}
+	if err := pageTemplate.Execute(&text, p.view([]dante.Adapter{{Name: "Wi-Fi"}}, time.Now())); err != nil {
+		t.Fatal(err)
+	}
+	contains(t, text.String(), `<option value="" selected>Choose an adapter</option>`) // else these results seem to be of Wi-Fi
 }
 
 func TestMeters(t *testing.T) {

@@ -28,6 +28,9 @@ h2 { font-size: 19px; margin: 32px 0 4px; }
 .conclusion { padding: 22px 24px; border-radius: 6px; color: #fff; background: #4d4d4d; }
 .conclusion h1 { margin: 0; font-size: 28px; }
 .conclusion p { margin: 6px 0 0; }
+.conclusion .when { font-size: 14px; }
+.other, body:has(option[selected]:not(:checked)) :is(#verdict, #list, #more) { display: none; }
+body:has(option[selected]:not(:checked)) .other { display: block; }
 .conclusion.ok { background: #006c10; }
 .conclusion.warning { background: #fbb315; color: #191919; }
 .conclusion.critical { background: #b52526; }
@@ -37,7 +40,11 @@ progress::-webkit-progress-value { background: #fff; }
 progress::-moz-progress-bar { background: #fff; }
 .stale { margin: 0 0 12px; padding: 12px 24px; border: 2px solid var(--critical); border-radius: 6px; font-weight: 600; }
 ul { list-style: none; margin: 0; padding: 0; }
-li { display: grid; grid-template-columns: 26px 262px minmax(0, 1fr); gap: 0 14px; padding: 11px 0; border-bottom: 1px solid var(--rule); }
+#list section:not(:has(h2)) { margin-top: 20px; }
+summary { cursor: pointer; }
+summary .name::after { content: "Show"; margin-left: 10px; color: var(--link); text-decoration: underline; }
+[open] > summary .name::after { content: "Hide"; }
+li, summary { display: grid; grid-template-columns: 26px 262px minmax(0, 1fr); gap: 0 14px; padding: 11px 0; border-bottom: 1px solid var(--rule); }
 .lamp { width: 26px; height: 26px; margin-top: -1px; }
 .says { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .name, .name b { font-weight: 600; }
@@ -76,7 +83,7 @@ dd { display: flex; gap: 10px; align-items: center; margin: 0; white-space: nowr
 .more input { width: 18px; height: 18px; accent-color: var(--link); }
 footer { margin-top: 40px; padding-bottom: 24px; font-size: 13px; color: var(--soft); }
 @media (max-width: 640px) {
-  li { grid-template-columns: 26px minmax(0, 1fr); }
+  li, summary { grid-template-columns: 26px minmax(0, 1fr); }
   .found { grid-column: 2; }
   dl { grid-template-columns: minmax(0, 1fr); gap: 0; }
 }

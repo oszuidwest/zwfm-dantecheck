@@ -17,12 +17,20 @@ const updateRow = (old, fresh) => {
 const updateList = (old, fresh) => {
   const before = [...old.querySelectorAll('li[data-name]')];
   const after = [...fresh.querySelectorAll('li[data-name]')];
-  const same = before.length === after.length && before.every((row, i) => row.dataset.name === after[i].dataset.name);
-  after.forEach((row, i) => {
-    if (!same || level(before[i]) !== level(row)) row.classList.add('new');
-  });
+  const [was, is] = [old, fresh].map((list) => list.querySelector('summary'));
+  const same = was?.textContent === is?.textContent && before.length === after.length && before.every((row, i) => row.dataset.name === after[i].dataset.name);
+  const levels = new Map(before.map((row) => [row.dataset.name, level(row)]));
+  for (const row of after) if (levels.get(row.dataset.name) !== level(row)) row.classList.add('new');
   if (same) before.forEach((row, i) => updateRow(row, after[i]));
-  else old.replaceWith(fresh);
+  else {
+    if (was && is) is.parentElement.open = was.parentElement.open;
+    const used = old.querySelector('summary:focus, .help:focus, .help:has(+ :popover-open)');
+    const [focused, reading] = [':focus', ':has(+ :popover-open)'].map((state) => used?.matches(state));
+    old.replaceWith(fresh);
+    const again = used && (used === was ? is : fresh.querySelector(`.help[aria-label="${used.ariaLabel}"]`));
+    if (focused) again?.focus({ preventScroll: true });
+    if (reading && again?.checkVisibility()) again.click();
+  }
 };
 
 const refresh = async () => {
