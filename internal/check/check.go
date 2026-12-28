@@ -154,12 +154,14 @@ type Facts struct {
 
 // Recount reads the counters of the adapter again and adds up what is new.
 func (f *Facts) Recount(ifi net.Interface) {
-	before := f.Drops
-	f.Drops = From(readDrops(ifi))
-	f.Drops.Value.New = before.Value.New // also if the adapter is gone for a moment
-	if before.Known && f.Drops.Known {
-		f.Drops.Value.New += before.Value.until(f.Drops.Value)
+	now, err := readDrops(ifi)
+	if err != nil {
+		return // without the adapter, the last counters still stand
 	}
+	if f.Drops.Known {
+		now.New = f.Drops.Value.New + f.Drops.Value.until(now)
+	}
+	f.Drops = From(now, nil)
 }
 
 // until returns the increase from d to now. A lower count means that the counters started again.
