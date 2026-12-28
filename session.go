@@ -1,7 +1,6 @@
 package main
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -170,20 +169,15 @@ func (s *session) view(now time.Time) view {
 
 // rowsOf puts the results that need attention at the top.
 func rowsOf(e examination) []row {
-	var todo, fine []row
+	byLevel := map[check.Level][]row{}
 	for _, r := range e.Results {
 		shown := rowOf(r)
 		if !e.Listened && r.Live && r.Level == check.Unknown {
 			shown.Verdict = "In progress"
 		}
-		if r.Level == check.Good {
-			fine = append(fine, shown)
-		} else {
-			todo = append(todo, shown)
-		}
+		byLevel[r.Level] = append(byLevel[r.Level], shown)
 	}
-	slices.SortStableFunc(todo, func(a, b row) int { return cmp.Compare(b.Level, a.Level) })
-	return slices.Concat(todo, stressRows(e), fine)
+	return slices.Concat(byLevel[check.Bad], byLevel[check.Warning], byLevel[check.Unknown], stressRows(e), byLevel[check.Good])
 }
 
 func stressRows(e examination) []row {

@@ -165,7 +165,8 @@ func TestSessionCannotSave(t *testing.T) {
 	}
 	s := open(t, o)
 	start(t, s, o.forWatch())
-	wait(t, s, func(v view) bool { return strings.HasPrefix(v.Status, "Cannot save the report: ") })
+	running := wait(t, s, func(v view) bool { return strings.HasPrefix(v.Status, "Cannot save the report: ") })
+	contains(t, running.Banner.Title, "Watch running")
 	s.halt()
 	contains(t, text(s.view(time.Now())), "Cannot save the report: ", "Measured for")
 }
