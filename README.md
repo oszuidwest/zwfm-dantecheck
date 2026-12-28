@@ -54,7 +54,7 @@ The download has the version in its name. Rename it to `dantecheck.exe` first.
 | --- | --- | --- |
 | Adapter type | Wi-Fi or Bluetooth (problem), USB (warning) | [Audinate][requirements] |
 | Link speed | below 1 Gbps (problem) | [Audinate][requirements] |
-| IP subnet | another active adapter is in the same subnet | [Audinate][ip] |
+| IP subnet | another active adapter has an overlapping subnet | [Audinate][ip] |
 | Driver | the driver uses NetAdapterCx | own measurement, see below |
 | Flow Control | on | [Audinate][tuning] |
 | Power-saving options | Energy-Efficient Ethernet or a similar option is on | [Audinate][eee], [Microsoft][power], [Intel][intel] |
@@ -81,7 +81,7 @@ Dante devices multicast a few status messages per second (UDP 8708). Some of tho
 
 Those questions go out through one function, `send` in [`internal/dante/send.go`](internal/dante/send.go). It passes one fixed mDNS question and a fixed list of read requests, and refuses everything else. Tests check this, and look for other code that sends.
 
-This part of Dante is not documented. The knowledge comes from [network-audio-controller](https://github.com/chris-ritsen/network-audio-controller) and from our own measurements, so a new Dante version can change it. What dantecheck cannot read stays Unknown.
+This part of Dante is undocumented and may change. We used [network-audio-controller](https://github.com/chris-ritsen/network-audio-controller) and our own measurements. What dantecheck cannot read stays Unknown.
 
 ## Development
 

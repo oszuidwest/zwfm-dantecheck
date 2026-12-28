@@ -120,7 +120,7 @@ func TestRestart(t *testing.T) {
 	n.hear(start, pcID, 1, 5*time.Millisecond, 100)
 	now := start.Add(Gone)
 	n.hear(now, pcID, 2, 2*time.Millisecond, 103)
-	n.hear(now, pcID, 3, 0, 103) // back to normal, but the gap still counts
+	n.hear(now, pcID, 3, 2*time.Millisecond, 103) // back to normal, but the gap still counts
 	if s := n.snapshot(now); !n.devices[pcID].interrupted || s.Flows[0].NewLate != 3 {
 		t.Errorf("10 seconds of silence: %+v", s)
 	}
