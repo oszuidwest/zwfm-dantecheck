@@ -91,7 +91,7 @@ func (p PhaseResult) Result() Result {
 	if p.Busy.Known {
 		busy = fmt.Sprintf("quietest core %d%%", int(p.Busy.Value))
 	}
-	r.Found = Sentence(timingText(p.Peak, p.Share, p.Late, p.MissingCounts)) + ", " + busy
+	r.Found = Sentence(timingText(p.Peak, p.Share, p.Late, p.MissingCounts || p.Err != nil)) + ", " + busy
 	switch timing := Timing(p.Late, p.Share.Value); {
 	case timing == Bad:
 		r.Level, r.Advice = Bad, "Late packets were reported or latency reached the limit. Check the driver first."
@@ -156,6 +156,7 @@ func (l Load) phase(ctx context.Context, p Phase) PhaseResult {
 	loaded := make(chan error, 1)
 	go func() { loaded <- l.burden(loadCtx, p) }()
 
+	known := slices.Concat(before.Flows, before.Others) // a flow can turn out to be from this PC
 	// Peak in a snapshot covers all time since the start. This phase needs its own.
 	measured := map[string]bool{}
 	var during []dante.Flow
@@ -166,7 +167,7 @@ func (l Load) phase(ctx context.Context, p Phase) PhaseResult {
 		if err != nil {
 			continue // the reading afterwards decides
 		}
-		late, _ := newLate(before.Flows, s.Flows)
+		late, _ := newLate(known, s.Flows)
 		seen = max(seen, late) // a flow can be gone at the next reading
 		if l.StopLate && seen > 0 {
 			stop() // that is proof enough
@@ -191,7 +192,7 @@ func (l Load) phase(ctx context.Context, p Phase) PhaseResult {
 		r.Err = err
 		return r
 	}
-	late, matched := newLate(before.Flows, after.Flows)
+	late, matched := newLate(known, after.Flows)
 	r.Late = max(seen, late)
 	switch {
 	case !after.Up || !after.Heard.After(before.Heard):

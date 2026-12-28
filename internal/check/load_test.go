@@ -40,6 +40,13 @@ func TestPhaseResult(t *testing.T) {
 	}
 }
 
+func TestPhaseResultWithoutCount(t *testing.T) {
+	r := PhaseResult{Peak: time.Millisecond, Share: known(100.0), Err: errors.New("gone")}.Result()
+	if !strings.Contains(r.Found, "new late packets unknown") {
+		t.Errorf("%+v", r)
+	}
+}
+
 func TestNewLate(t *testing.T) {
 	t.Parallel()
 	flow := func(key string, late uint32, counted bool) dante.Flow {
@@ -178,6 +185,21 @@ func TestLoadCountsLateWhileSilent(t *testing.T) {
 		return s, err
 	}}
 	if r := l.phase(t.Context(), Phase{Length: time.Millisecond}); r.Late != 3 || r.Result().Level != Bad {
+		t.Errorf("%+v", r)
+	}
+}
+
+// The sender of a flow becomes known during the phase, and it is this PC.
+func TestLoadLearnsSender(t *testing.T) {
+	read, count := fakeNetwork(3), 0
+	l := Load{StopLate: true, Read: func() (dante.Snapshot, error) {
+		s, err := read()
+		if count++; count == 1 {
+			s.Flows, s.Others = nil, s.Flows
+		}
+		return s, err
+	}}
+	if r := l.phase(t.Context(), Phase{Length: time.Hour}); r.Late != 3 {
 		t.Errorf("%+v", r)
 	}
 }
