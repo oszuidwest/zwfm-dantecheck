@@ -88,10 +88,10 @@ func TestLoadJudges(t *testing.T) {
 		{"late on other flows", t.Context(), short, fakeNetwork{others}, true, 2, Warning, "3 new late packets on flows not known to be from or to this PC. Gone."},
 		{"late on other flows only", t.Context(), short, alsoOthers(good[0]), true, 2, Warning, "At the same time, receivers reported 3 new late packets"},
 		{"late here and on other flows", t.Context(), short, alsoOthers(late[0]), false, 2, Bad, "Audio may drop out. At the same time, receivers reported 3"},
-		{"load fails", t.Context(), onDisk, good, true, 2, Unknown, "The load failed"},
+		{"load fails", t.Context(), onDisk, good, true, 2, Unknown, "The load failed: open "},
 		{"load fails, but late", t.Context(), onDisk, late, false, 2, Bad, "Audio may drop out. The load failed"},
-		{"no load on a core, but late", t.Context(), Phase{Length: ms, full: true}, late, false, 2, Bad, "Late packets"},
-		{"no load on a core", t.Context(), Phase{Length: ms, full: true}, good, true, 2, Unknown, "proves nothing"},
+		{"no load on a core, but late", t.Context(), Phase{full: true}, late, false, 2, Bad, "Late packets"},
+		{"no load on a core", t.Context(), Phase{full: true}, good, true, 2, Unknown, "proves nothing"},
 		{"not complete", t.Context(), short, fakeNetwork{partly}, true, 2, Unknown, "Gone."},
 		{"cancelled", cancelled, long, good, false, 1, Unknown, "Cancelled"},
 		{"cancelled, but little headroom", cancelled, long, fakeNetwork{tight}, false, 1, Warning, "headroom"},
@@ -108,6 +108,19 @@ func TestLoadJudges(t *testing.T) {
 		stopped := strings.Contains(results[0].Advice, "The test stopped here.")
 		if stopped != (c.stop && c.phases == 1) || len(results) != c.phases || results[0].Level != c.want || !strings.Contains(results[0].Found+" "+results[0].Advice, c.text) {
 			t.Errorf("%s: %+v", c.name, results)
+		}
+	}
+}
+
+func TestQuietest(t *testing.T) {
+	t.Parallel()
+	before := []coreTime{{idle: 5, kernel: 10}, {}}
+	for want, after := range map[float64][]coreTime{
+		94: {{idle: 5, kernel: 60, user: 50}, {idle: 6, kernel: 6, user: 94}},
+		0:  {{idle: 5, kernel: 60, user: 50}, {}}, // Windows has not updated the second core yet
+	} {
+		if got := quietest(before, after); got != want {
+			t.Errorf("%v, want %v", got, want)
 		}
 	}
 }

@@ -111,7 +111,9 @@ func TestJudge(t *testing.T) {
 			f.Network.Value.Devices[1] = dante.Device{Name: "MIXER", Address: "169.254.3.4", Outside: true, Received: 100}
 		}, "Dante devices", Bad, "MIXER (169.254.3.4)"},
 
-		{"PC without Dante", func(f *Facts) { f.Network.Value = dante.Snapshot{Missing: "Not heard"} }, "Latency", Unknown, "Not heard"},
+		{"PC without Dante", func(f *Facts) {
+			f.Network.Value.Heard, f.Network.Value.Up, f.Network.Value.Missing = time.Time{}, false, "Not heard" // but a receiver asked for its audio
+		}, "Latency", Unknown, "1 flow."},
 		{"Dante on this PC is gone", func(f *Facts) { f.Network.Value.Up, f.Network.Value.Missing = false, "Gone" }, "Latency", Bad, "Gone"},
 		{"no latency", flows("Latency", dante.Flow{}), "Latency", Unknown, "Latency unknown"},
 		{"setting unknown", flows("Setting", dante.Flow{Peak: 2 * ms}, dante.Flow{Peak: ms}), "Latency", Unknown, "Up to 2.0 ms with an unknown setting"},
@@ -124,7 +126,7 @@ func TestJudge(t *testing.T) {
 		{"setting unknown, other flow tight", flows("Setting", measured(6*ms, 0, 0), dante.Flow{Peak: ms}), "Latency", Warning, "60%"},
 		{"rounds down", flows("", measured(4979*time.Microsecond, 0, 0)), "Latency", Good, "Up to 49%"},
 		{"no headroom", flows("", measured(10*ms, 0, 0)), "Latency", Bad, "100%"},
-		{"late now", flows("", measured(ms, 9, 2), measured(ms, 0, 1)), "Latency", Bad, "2 flows. Up to 10% of the latency setting (1.0 ms), 3 new late packets reported"},
+		{"late now", flows("", measured(ms, 9, 2), measured(ms, 0, 0), measured(ms, 0, 1)), "Latency", Bad, "3 flows. Up to 10% of the latency setting (1.0 ms), 3 new late packets reported"},
 		{"late earlier", flows("", measured(ms, 7, 0)), "Latency", Warning, "0 new late"},
 		{"late earlier, setting unknown", flows("Setting", dante.Flow{Peak: ms, Late: 7, Counted: true}), "Latency", Warning, "Up to 1.0 ms with an unknown setting"},
 		{"late earlier, old count", flows("Old", dante.Flow{Peak: ms, Limit: 10 * ms, Late: 7}), "Latency", Warning, "0 new late"},
