@@ -132,15 +132,15 @@ func (s *session) view() view {
 			s.problem = err
 		}
 	}
-	e := s.latest
-	if s.chosen != e.Adapter { // these results are about another adapter
-		e = examination{}
+	e, status := s.latest, statusOf(s.latest)
+	if e.Adapter != "" && s.chosen != e.Adapter { // these results are about another adapter
+		e, status = examination{}, "The last results are for adapter "+e.Adapter
 	}
 	return view{
 		Adapters: s.adapters,
 		Chosen:   slices.IndexFunc(s.adapters, func(a dante.Adapter) bool { return a.Name == s.chosen }),
 		Busy:     s.cancel != nil, Stopping: s.stopping, Checked: e.Done && s.cancel == nil,
-		Banner: bannerOf(e, s.problem), Rows: rowsOf(e), Flows: flowsOf(e), Status: statusOf(e),
+		Banner: bannerOf(e, s.problem), Rows: rowsOf(e), Flows: flowsOf(e), Status: status,
 	}
 }
 
