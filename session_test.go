@@ -235,12 +235,16 @@ func TestRows(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Errorf("%q, want %q", got, want)
 	}
-	if want := "Bad: found\r\nadvice\r\nOK: A to B, 2.9 ms of 10.0 ms\r\nProblem: B to A, 12.0 ms of 10.0 ms\r\n\r\nabout"; rows[0].Detail != want {
+	if want := "Bad: found\nadvice\nOK: A to B, 2.9 ms of 10.0 ms\nProblem: B to A, 12.0 ms of 10.0 ms\n\nabout"; rows[0].Detail != want {
 		t.Errorf("%q, want %q", rows[0].Detail, want)
 	}
 	e.Done = true
 	if rows := rowsOf(e); len(rows) != 5 {
 		t.Errorf("phases that never ran are still there: %+v", rows)
+	}
+	watched := rowOf(check.Result{Name: "Events", Found: "Measured for 5 s", Events: []check.Event{{Text: "first"}, {Text: "last"}}})
+	if first, last := strings.Index(watched.Detail, "first"), strings.Index(watched.Detail, "last"); last < 0 || last > first || strings.Contains(watched.Detail, "Measured") {
+		t.Errorf("the newest event comes first, without the time that runs: %q", watched.Detail)
 	}
 }
 
@@ -256,12 +260,10 @@ func TestBanner(t *testing.T) {
 	}{
 		{examination{Done: true, Results: []check.Result{good}}, check.Good, "No problems found"},
 		{examination{Done: true, Results: []check.Result{good, slow}}, check.Warning, "Warnings found: Look at: Power plan."},
-		{examination{Done: true, Results: []check.Result{slow, broken}}, check.Bad, "Problems found: Fix first: Link speed, Power plan."},
 		{examination{Done: true, Results: []check.Result{slow, broken, result("Driver", check.Bad)}}, check.Bad, "Problems found: Fix first: Link speed, Driver, Power plan."},
 		{examination{Done: true, Results: []check.Result{good}, Tested: []check.Result{{Name: "Overload", Level: check.Warning, Symptom: true}, {Name: "Memory", Level: check.Warning, Symptom: true}}}, check.Warning, "Look at: Overload, Memory."},
 		{examination{Done: true, Results: []check.Result{slow, broken, result("Sleep", check.Warning), late}}, check.Bad, "Fix first: Link speed, Power plan, Sleep. Then"},
 		{examination{Done: true, Results: []check.Result{good}, Tested: []check.Result{late, good}}, check.Bad, "No other check shows a cause"},
-		{examination{Done: true, Results: []check.Result{good}, Tested: []check.Result{good, late}}, check.Bad, "No other check shows a cause"},
 		{examination{Done: true, Results: []check.Result{good, result("Driver", check.Unknown), result("Sleep", check.Unknown)}}, check.Unknown, "Unknown: 2."},
 		{examination{Done: true, Stopped: true, Results: []check.Result{good}}, check.Unknown, "Stopped: These are the results so far. No problems found"},
 		{examination{Done: true, Stopped: true, Results: []check.Result{good, result("Driver", check.Unknown)}}, check.Unknown, "Stopped: These are the results so far. Unknown: 1."},

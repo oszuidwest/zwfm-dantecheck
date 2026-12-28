@@ -43,7 +43,7 @@ try {
     Wait-For 'window' { $app.Refresh(); $app.MainWindowTitle -like 'dantecheck - *' } | Out-Null
     Wait-Control 'Stop' | Out-Null
     Wait-Control 'Run check' | Out-Null # the check is over
-    Wait-Control 'Fast startup' | Out-Null
+    Wait-Control 'OK' | Out-Null # a row in the list
     Save-Screen 'results'
 
     # A watch must leave a report.

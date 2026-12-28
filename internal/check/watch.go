@@ -138,7 +138,7 @@ func (w *Watch) Events() []Event {
 
 // Result sums up the watch.
 func (w *Watch) Result() Result {
-	r := Result{Name: "Events", Level: w.worst, Symptom: true,
+	r := Result{Name: "Events", Level: w.worst, Symptom: true, Events: w.Events(),
 		About: "Late packets, 10 seconds or more without status messages, and gaps in the measurement. \"Other flow\" means no known link to this PC at that time. To find a cause, compare the times with Event Viewer (eventvwr.msc)."}
 	total := w.last.Sub(w.start)
 	r.Found = "Measured for " + Duration(total-w.missed)

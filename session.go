@@ -76,7 +76,7 @@ func (s *session) start(o options) error {
 	}
 	ctx, cancel := context.WithCancel(s.ctx)
 	done, e := make(chan struct{}), begin(o)
-	s.chosen, s.cancel, s.done, s.stopping, s.latest = o.adapter.Name, cancel, done, false, e
+	s.chosen, s.cancel, s.done, s.latest = o.adapter.Name, cancel, done, e
 	go func() {
 		defer close(done)
 		defer cancel()
@@ -87,7 +87,7 @@ func (s *session) start(o options) error {
 		})
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		s.done, s.problem, s.latest.Done = nil, err, true
+		s.done, s.stopping, s.problem, s.latest.Done = nil, false, err, true
 	}()
 	return nil
 }
@@ -130,7 +130,7 @@ type row struct {
 }
 
 type banner struct {
-	Level       check.Level // unknown has no color
+	Level       check.Level // unknown is gray
 	Title, Text string
 	Now, Max    int // progress; without Max there is no bar
 }
@@ -139,10 +139,9 @@ func (s *session) view(now time.Time) view {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.done == nil { // the list is locked while a check runs
-		if all, err := s.list(); err == nil {
-			s.adapters = all
-		} else {
-			s.adapters, s.problem = nil, err
+		var err error
+		if s.adapters, err = s.list(); err != nil {
+			s.problem = err
 		}
 	}
 	e := s.latest
@@ -161,7 +160,7 @@ func (s *session) view(now time.Time) view {
 		}
 		return v
 	}
-	v.Checked = e.Done
+	v.Checked = e.Done && !v.Busy
 	v.Rows, v.Flows = rowsOf(e), flowsOf(e)
 	return v
 }
@@ -170,7 +169,7 @@ func (s *session) view(now time.Time) view {
 func rowsOf(e examination) []row {
 	var todo, fine []row
 	for _, r := range e.Results {
-		shown := rowOf(r, e)
+		shown := rowOf(r)
 		if !e.Listened && r.Live && r.Level == check.Unknown {
 			shown.Verdict = "In progress"
 		}
@@ -190,7 +189,7 @@ func stressRows(e examination) []row {
 		var shown row
 		switch {
 		case i < len(e.Tested):
-			shown = rowOf(e.Tested[i], e)
+			shown = rowOf(e.Tested[i])
 		case e.Done:
 			continue
 		case i == len(e.Tested):
@@ -204,7 +203,7 @@ func stressRows(e examination) []row {
 	return rows
 }
 
-func rowOf(r check.Result, e examination) row {
+func rowOf(r check.Result) row {
 	lines := []string{r.Name + ": " + r.Found}
 	if r.Advice != "" {
 		lines = append(lines, r.Advice)
@@ -215,26 +214,24 @@ func rowOf(r check.Result, e examination) row {
 				f.Sender, f.Receiver, check.Milliseconds(f.Peak), check.Milliseconds(f.Limit)))
 		}
 	}
-	if r.Name == "Events" {
-		last := e.Events[max(0, len(e.Events)-20):] // the report has more
-		for _, event := range slices.Backward(last) {
+	if len(r.Events) > 0 {
+		lines[0] = r.Name                                                            // Found changes every second, and a new text scrolls back to the top
+		for _, event := range slices.Backward(r.Events[max(0, len(r.Events)-20):]) { // the report has more
 			lines = append(lines, event.String())
 		}
 	}
 	if r.About != "" {
 		lines = append(lines, "", r.About)
 	}
-	return row{Level: r.Level, Verdict: r.Level.String(), Name: r.Name, Found: r.Found, Detail: strings.Join(lines, "\r\n")}
+	return row{Level: r.Level, Verdict: r.Level.String(), Name: r.Name, Found: r.Found, Detail: strings.Join(lines, "\n")}
 }
 
 // flowsOf names the flows to and from this PC.
 func flowsOf(e examination) []string {
 	var names []string
-	for _, r := range e.Results {
-		for _, f := range r.Flows {
-			if name := f.Sender + " to " + f.Receiver; !slices.Contains(names, name) {
-				names = append(names, name)
-			}
+	for _, f := range e.Network.Flows {
+		if name := f.Sender + " to " + f.Receiver; !slices.Contains(names, name) {
+			names = append(names, name)
 		}
 	}
 	return names

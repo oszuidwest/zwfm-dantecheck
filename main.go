@@ -54,7 +54,7 @@ func command(ctx context.Context, args []string, out io.Writer) error {
 		o.reports = filepath.Join(cmp.Or(os.Getenv("ProgramData"), os.TempDir()), "dantecheck")
 		err := serve(ctx, o, *name)
 		if err != nil {
-			alert("dantecheck cannot start: " + err.Error())
+			alert("dantecheck stopped: " + err.Error())
 		}
 		return err
 	}

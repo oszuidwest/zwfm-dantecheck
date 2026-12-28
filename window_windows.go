@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unsafe"
 
 	"github.com/rodrigocfd/windigo/co"
 	"github.com/rodrigocfd/windigo/ui"
@@ -20,7 +21,8 @@ import (
 // The icon and the manifest in the folder winres are in rsrc_windows_amd64.syso. After a change,
 // run: go run github.com/tc-hib/go-winres@v0.3.3 make --arch amd64
 
-var freeConsole = windows.NewLazySystemDLL("kernel32.dll").NewProc("FreeConsole")
+// The function in windigo counts bytes instead of characters, which goes wrong with accents.
+var drawText = windows.NewLazySystemDLL("user32.dll").NewProc("DrawTextW")
 
 // window shows a session with the controls of Windows itself.
 type window struct {
@@ -44,7 +46,7 @@ type window struct {
 func showWindow(s *session) (err error) {
 	runtime.LockOSThread() // a window belongs to one thread
 	defer runtime.UnlockOSThread()
-	_, _, _ = freeConsole.Call() // older Windows opens a console on double-click
+	_ = win.FreeConsole() // older Windows opens a console on double-click
 
 	// Load DLLs from Windows only, not from the folder of this program.
 	if err := windows.SetDefaultDllDirectories(windows.LOAD_LIBRARY_SEARCH_SYSTEM32); err != nil {
@@ -216,12 +218,12 @@ func (w *window) refresh() {
 		w.adapters.SelectIndex(now.Chosen)
 	}
 	w.adapters.Hwnd().EnableWindow(!now.Busy)
-	w.run.Hwnd().EnableWindow(now.Busy && !now.Stopping || !now.Busy && now.Chosen >= 0)
+	w.run.Hwnd().EnableWindow(now.Chosen >= 0 && !now.Stopping)
 	if now.Busy != was.Busy {
 		w.run.SetText(map[bool]string{true: "S&top", false: "&Run check"}[now.Busy])
 	}
-	w.watch.Hwnd().EnableWindow(now.Checked && !now.Busy)
-	w.stress.Hwnd().EnableWindow(now.Checked && !now.Busy)
+	w.watch.Hwnd().EnableWindow(now.Checked)
+	w.stress.Hwnd().EnableWindow(now.Checked)
 
 	if now.Banner != was.Banner {
 		_ = w.banner.Hwnd().SetWindowText(now.Banner.Title + ". " + now.Banner.Text) // for screen readers
@@ -249,6 +251,9 @@ func (w *window) fill(was, now []row) {
 			w.rows.Item(i).SetText(0, r.Verdict).SetText(1, r.Name).SetText(2, r.Found)
 		}
 	}
+	if len(now) != len(was) { // the scroll bar comes or goes
+		w.rows.LastCol().SetWidthToFill()
+	}
 	if len(now) == 0 {
 		w.explain(row{})
 		return
@@ -262,8 +267,8 @@ func (w *window) fill(was, now []row) {
 
 // explain shows everything about a row below the list.
 func (w *window) explain(r row) {
-	if w.detail.Text() != r.Detail {
-		w.detail.SetText(r.Detail)
+	if text := strings.ReplaceAll(r.Detail, "\n", "\r\n"); w.detail.Text() != text {
+		w.detail.SetText(text)
 	}
 }
 
@@ -292,8 +297,12 @@ func (w *window) drawBanner(d *win.DRAWITEMSTRUCT) {
 	_, _ = d.Hdc.SetBkMode(co.BKMODE_TRANSPARENT)
 	write := func(f win.HFONT, text string, top int, format co.DT) {
 		area := win.RECT{Left: area.Left + int32(ui.DpiX(16)), Top: area.Top + int32(ui.DpiY(top)), Right: area.Right - int32(ui.DpiX(16)), Bottom: area.Bottom}
+		t, err := windows.UTF16PtrFromString(text)
+		if err != nil {
+			return
+		}
 		if old, err := d.Hdc.SelectObjectFont(f); err == nil {
-			_, _ = d.Hdc.DrawText(text, &area, format|co.DT_NOPREFIX)
+			_, _, _ = drawText.Call(uintptr(d.Hdc), uintptr(unsafe.Pointer(t)), ^uintptr(0), uintptr(unsafe.Pointer(&area)), uintptr(format|co.DT_NOPREFIX))
 			_, _ = d.Hdc.SelectObjectFont(old)
 		}
 	}
@@ -310,9 +319,5 @@ func font(points int, weight co.FW) win.HFONT {
 
 // alert shows a message and waits for OK.
 func alert(text string) {
-	t, err := windows.UTF16PtrFromString(text)
-	if err != nil {
-		return
-	}
-	_, _ = windows.MessageBox(0, t, windows.StringToUTF16Ptr("dantecheck"), windows.MB_OK|windows.MB_ICONINFORMATION)
+	_, _ = win.HWND(0).MessageBox(text, "dantecheck", co.MB_OK|co.MB_ICONINFORMATION)
 }
