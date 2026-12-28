@@ -25,7 +25,7 @@ The window needs WebView2, which is part of Windows 11. Without it, the page ope
 
 ### Watch
 
-**Start watch** keeps listening until you click **Stop**, for at most 7 days. Use it for problems that come and go. It lists late packets, devices that stop sending status messages for 10 seconds or more, and gaps in the measurement, for example because the PC was asleep. Compare the times with Event Viewer to find the cause.
+**Start watch** keeps listening until you click **Stop**, for at most 7 days. Use it for problems that come and go. It lists late packets, devices whose status messages stop for 10 seconds or more, and gaps in the measurement, for example because the PC was asleep. Compare the times with Event Viewer to find the cause.
 
 The report is saved in `C:\ProgramData\dantecheck`, so it survives a restart. dantecheck does not send it anywhere and does not delete old reports.
 
