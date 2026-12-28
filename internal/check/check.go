@@ -418,12 +418,12 @@ func judgeDevices(s dante.Snapshot) (Level, string, string) {
 	return Good, found, ""
 }
 
-// Timing judges new late packets and the share of the latency setting that was used.
+// Timing judges new late packets, and how much of the latency setting was used, in percent.
 func Timing(late uint32, share float64) Level {
 	switch {
-	case late > 0 || share >= 1:
+	case late > 0 || share >= 100:
 		return Bad
-	case share >= 0.5:
+	case share >= 50:
 		return Warning
 	}
 	return Good
@@ -469,8 +469,8 @@ func judgeLatency(s dante.Snapshot) (Level, string, string) {
 	return Good, found, ""
 }
 
-// highest returns the latency of the flow with the least headroom, and the share of its latency
-// setting. If a setting is not known, it returns the highest latency of all.
+// highest returns the latency of the flow with the least headroom, and its share of the latency
+// setting, in percent. If a setting is not known, it returns the highest latency of all.
 func highest(flows []dante.Flow) (peak time.Duration, share Fact[float64]) {
 	var absolute time.Duration
 	unknown := false
@@ -478,7 +478,7 @@ func highest(flows []dante.Flow) (peak time.Duration, share Fact[float64]) {
 		absolute = max(absolute, f.Peak)
 		if f.Limit == 0 {
 			unknown = unknown || f.Peak > 0
-		} else if part := float64(f.Peak) / float64(f.Limit); part > share.Value {
+		} else if part := 100 * float64(f.Peak) / float64(f.Limit); part > share.Value {
 			peak, share.Value = f.Peak, part
 		}
 	}
@@ -506,7 +506,7 @@ func Duration(d time.Duration) string {
 func timingText(peak time.Duration, share Fact[float64], late uint32, missing bool) string {
 	text := "peak latency unknown"
 	if share.Known {
-		text = fmt.Sprintf("up to %d%% of the latency setting (%s)", int(100*share.Value), Milliseconds(peak)) // rounded down, so the number fits the color
+		text = fmt.Sprintf("up to %d%% of the latency setting (%s)", int(share.Value), Milliseconds(peak)) // rounded down, so the number fits the color
 	} else if peak > 0 {
 		text = "peak latency " + Milliseconds(peak)
 	}

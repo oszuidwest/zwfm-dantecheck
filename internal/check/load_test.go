@@ -20,19 +20,19 @@ func TestPhaseResult(t *testing.T) {
 		in   PhaseResult
 		want Level
 	}{
-		{"good", PhaseResult{Phase: full, Busy: known(99.0), Share: known(0.3)}, Good},
-		{"not full", PhaseResult{Phase: full, Busy: known(94.0), Share: known(0.3)}, Unknown},
-		{"load unknown", PhaseResult{Phase: full, Share: known(0.3)}, Unknown},
-		{"phase that leaves room", PhaseResult{Share: known(0.3)}, Good},
-		{"counter unknown", PhaseResult{MissingCounts: true, Share: known(0.3)}, Unknown},
+		{"good", PhaseResult{Phase: full, Busy: known(99.0), Share: known(30.0)}, Good},
+		{"not full", PhaseResult{Phase: full, Busy: known(94.0), Share: known(30.0)}, Unknown},
+		{"load unknown", PhaseResult{Phase: full, Share: known(30.0)}, Unknown},
+		{"phase that leaves room", PhaseResult{Share: known(30.0)}, Good},
+		{"counter unknown", PhaseResult{MissingCounts: true, Share: known(30.0)}, Unknown},
 		{"no measurements", PhaseResult{Phase: full, Busy: known(99.0)}, Unknown},
-		{"little headroom", PhaseResult{Share: known(0.5)}, Warning},
-		{"other flows", PhaseResult{Share: known(0.3), Others: 1}, Warning},
-		{"no headroom", PhaseResult{Share: known(1.0)}, Bad},
+		{"little headroom", PhaseResult{Share: known(50.0)}, Warning},
+		{"other flows", PhaseResult{Share: known(30.0), Others: 1}, Warning},
+		{"no headroom", PhaseResult{Share: known(100.0)}, Bad},
 		{"late, also if the cores were not full", PhaseResult{Phase: full, Busy: known(10.0), Late: 1}, Bad},
 		{"late while the load failed", PhaseResult{Late: 1, LoadErr: errors.New("gone")}, Bad},
-		{"error", PhaseResult{Share: known(0.3), Err: errors.New("gone")}, Unknown},
-		{"error after no headroom", PhaseResult{Share: known(1.0), Err: errors.New("gone")}, Bad},
+		{"error", PhaseResult{Share: known(30.0), Err: errors.New("gone")}, Unknown},
+		{"error after no headroom", PhaseResult{Share: known(100.0), Err: errors.New("gone")}, Bad},
 	} {
 		if got := c.in.Result().Level; got != c.want {
 			t.Errorf("%s: %s, want %s", c.name, got, c.want)

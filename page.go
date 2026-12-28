@@ -294,14 +294,15 @@ func metersOf(flows []dante.Flow) []meter {
 		if f.Limit <= 0 || f.Peak <= 0 {
 			continue
 		}
-		level := check.Timing(f.NewLate, float64(f.Peak)/float64(f.Limit))
+		share := 100 * float64(f.Peak) / float64(f.Limit)
+		level := check.Timing(f.NewLate, share)
 		if level == check.Good && !f.Counted {
 			level = check.Unknown
 		}
 		all = append(all, meter{
 			Name:    f.Sender + " to " + f.Receiver,
 			Text:    check.Milliseconds(f.Peak) + " of " + check.Milliseconds(f.Limit),
-			Percent: int(min(100, 100*f.Peak/f.Limit)), Class: classes[level],
+			Percent: int(min(100, share)), Class: classes[level],
 		})
 	}
 	return all

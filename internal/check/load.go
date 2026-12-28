@@ -70,7 +70,7 @@ type PhaseResult struct {
 	Phase         Phase
 	Busy          Fact[float64] // load of the quietest core, in percent
 	Peak          time.Duration // highest latency during the phase
-	Share         Fact[float64] // share of the latency setting
+	Share         Fact[float64] // of the latency setting, in percent
 	Late          uint32        // new late packets to and from this PC
 	Others        uint32        // new late packets on other flows
 	MissingCounts bool          // not every own flow could be compared

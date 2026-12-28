@@ -122,6 +122,7 @@ func TestJudge(t *testing.T) {
 		{"late with a missing counter", flows(measured(ms, 9, 2), dante.Flow{Peak: ms, Limit: 10 * ms}), "Latency", Bad, "at least 2 new late packets"},
 		{"flows may be missing", func(f *Facts) { f.Network.Value.Complete = false }, "Latency", Unknown, "some flows from this PC may be missing"},
 		{"just enough headroom", flows(measured(4900*time.Microsecond, 0, 0)), "Latency", Good, "49% of the latency setting (4.9 ms)"},
+		{"rounds well", flows(measured(2900*time.Microsecond, 0, 0)), "Latency", Good, "up to 29%"},
 		{"rounds to half", flows(measured(4979*time.Microsecond, 0, 0)), "Latency", Good, "up to 49%"},
 		{"little headroom", flows(measured(5*ms, 0, 0)), "Latency", Warning, "50%"},
 		{"no headroom", flows(measured(10*ms, 0, 0)), "Latency", Bad, "100%"},
@@ -184,8 +185,8 @@ func TestHighest(t *testing.T) {
 	}{
 		{nil, 0, 0, false},
 		{[]dante.Flow{{Limit: ms}}, 0, 0, false},
-		{[]dante.Flow{tight, {Peak: 4 * ms, Limit: 10 * ms}, {}}, 3 * ms, 0.5, true},
-		{[]dante.Flow{unknown, tight}, 4 * ms, 0.5, false},
+		{[]dante.Flow{tight, {Peak: 4 * ms, Limit: 10 * ms}, {}}, 3 * ms, 50, true},
+		{[]dante.Flow{unknown, tight}, 4 * ms, 50, false},
 	} {
 		peak, share := highest(c.flows)
 		if peak != c.peak || share.Value != c.share || share.Known != c.known || share.Known == (share.Why != "") {
