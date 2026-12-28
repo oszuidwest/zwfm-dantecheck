@@ -22,8 +22,8 @@ type session struct {
 	mu       sync.Mutex
 	adapters []dante.Adapter
 	chosen   string             // name of the adapter to check
-	cancel   context.CancelFunc // stops the check that runs
-	done     chan struct{}      // closes when that check is over; nil if nothing runs
+	cancel   context.CancelFunc // stops the check that runs; nil if nothing runs
+	running  sync.WaitGroup
 	stopping bool
 	latest   examination
 	problem  error
@@ -64,7 +64,7 @@ func (o options) forStress(phases []check.Phase, stopLate bool) options {
 func (s *session) start(o options) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.done != nil {
+	if s.cancel != nil {
 		return nil
 	}
 	if s.adapters, s.problem = s.list(); s.problem == nil {
@@ -74,10 +74,9 @@ func (s *session) start(o options) error {
 		return s.problem
 	}
 	ctx, cancel := context.WithCancel(s.ctx)
-	done, e := make(chan struct{}), begin(o)
-	s.chosen, s.cancel, s.done, s.latest = o.adapter.Name, cancel, done, e
-	go func() {
-		defer close(done)
+	e := begin(o)
+	s.chosen, s.cancel, s.latest = o.adapter.Name, cancel, e
+	s.running.Go(func() {
 		defer cancel()
 		err := examine(ctx, o, e, func(e examination) {
 			s.mu.Lock()
@@ -86,30 +85,28 @@ func (s *session) start(o options) error {
 		})
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		s.done, s.stopping, s.problem = nil, false, err
+		s.cancel, s.stopping, s.problem = nil, false, err
 		if !s.latest.Done { // it could not begin
 			s.latest = examination{}
 		}
-	}()
+	})
 	return nil
 }
 
 // stop ends the check soon, but does not wait for it.
-func (s *session) stop() (done <-chan struct{}) {
+func (s *session) stop() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.done != nil {
+	if s.cancel != nil {
 		s.stopping = true
 		s.cancel()
 	}
-	return s.done
 }
 
 // halt stops the check and waits until it is over.
 func (s *session) halt() {
-	if done := s.stop(); done != nil {
-		<-done
-	}
+	s.stop()
+	s.running.Wait()
 }
 
 // view is everything that the window shows.
@@ -140,31 +137,22 @@ type banner struct {
 func (s *session) view() view {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.done == nil { // the list is locked while a check runs
+	if s.cancel == nil { // the list is locked while a check runs
 		var err error
 		if s.adapters, err = s.list(); err != nil {
 			s.problem = err
 		}
 	}
 	e := s.latest
-	v := view{
+	if s.chosen != e.Adapter { // these results are about another adapter
+		e = examination{}
+	}
+	return view{
 		Adapters: s.adapters,
 		Chosen:   slices.IndexFunc(s.adapters, func(a dante.Adapter) bool { return a.Name == s.chosen }),
-		Busy:     s.done != nil, Stopping: s.stopping,
-		Banner: bannerOf(e, s.problem), Status: statusOf(e),
+		Busy:     s.cancel != nil, Stopping: s.stopping, Checked: e.Done && s.cancel == nil,
+		Banner: bannerOf(e, s.problem), Rows: rowsOf(e), Flows: flowsOf(e), Status: statusOf(e),
 	}
-	if s.chosen != e.Adapter { // these results are about another adapter
-		if s.problem == nil {
-			v.Banner = banner{Title: "Not checked yet", Text: "Click Run check."}
-		}
-		if e.Adapter != "" {
-			v.Status = "The last results are for adapter " + e.Adapter
-		}
-		return v
-	}
-	v.Checked = e.Done && !v.Busy
-	v.Rows, v.Flows = rowsOf(e), flowsOf(e)
-	return v
 }
 
 // rowsOf puts the results that need attention at the top.
@@ -255,7 +243,7 @@ func bannerOf(e examination, problem error) banner {
 	case problem != nil:
 		return banner{Level: check.Bad, Title: "Error", Text: check.Sentence(strings.TrimSuffix(problem.Error(), ".")) + "."}
 	case e.Adapter == "":
-		return banner{Title: "Choose the network adapter used for Dante", Text: "Then click Run check."}
+		return banner{Title: "Not checked yet", Text: "Choose the network adapter used for Dante, and click Run check."}
 	case e.Done:
 		return verdictOf(e)
 	case e.Watch:

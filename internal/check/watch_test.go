@@ -30,7 +30,7 @@ func sending(late uint32) dante.Snapshot {
 func expect(t *testing.T, w *Watch, level Level, found string, events ...string) {
 	t.Helper()
 	var got []string
-	for _, e := range w.Events() {
+	for _, e := range w.Result().Events {
 		got = append(got, e.String())
 	}
 	if got, want := strings.Join(got, "\n"), strings.Join(events, "\n"); got != want {
@@ -55,7 +55,7 @@ func TestWatchShowsPattern(t *testing.T) {
 		"28 Dec 23:00:01  PC to Mixer, flow 2: 5 late packets, latency up to 2.0 ms, duration 4 s",
 		"29 Dec 03:00:01  PC to Mixer, flow 2: 7 late packets, latency up to 2.0 ms, 4 h after the previous such event started")
 	var out strings.Builder
-	WriteWatch(&out, w.Events(), sending(12))
+	WriteWatch(&out, w.Result().Events, sending(12))
 	if !strings.Contains(out.String(), "PC to Mixer, flow 2: peak latency 2.0 ms of 6.0 ms at 28 Dec 22:00:00, 12 late packets") {
 		t.Error(out.String())
 	}
@@ -142,8 +142,8 @@ func TestWatchIsBounded(t *testing.T) {
 			}
 			w.Add(watchFrom.Add(time.Duration(i)*2*time.Minute), late)
 		}
-		if r := w.Result(); len(w.Events()) != maxEvents || r.Level != level || !strings.Contains(r.Found, "only the last 500 are kept") {
-			t.Errorf("%d events, %+v", len(w.Events()), r) // the late packets of this PC are no longer in the list
+		if r := w.Result(); len(r.Events) != maxEvents || r.Level != level || !strings.Contains(r.Found, "only the last 500 are kept") {
+			t.Errorf("%d events, %+v", len(r.Events), r) // the late packets of this PC are no longer in the list
 		}
 	}
 }

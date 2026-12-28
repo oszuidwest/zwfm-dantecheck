@@ -100,8 +100,8 @@ func report(ctx context.Context, out io.Writer, o options) error {
 	err := examine(ctx, o, begin(o), func(e examination) {
 		if e.Listened && !last.Listened {
 			check.Write(out, e.Results)
-			if len(e.Events) > 0 {
-				check.WriteWatch(out, e.Events, e.Network)
+			if events := e.Results[0].Events; len(events) > 0 {
+				check.WriteWatch(out, events, e.Network)
 			}
 			if len(o.phases) > 0 && ctx.Err() == nil {
 				fmt.Fprint(out, "\nStress test. Press Ctrl+C to stop.\n\n")

@@ -29,7 +29,6 @@ type window struct {
 	session *session
 	view    view
 	picked  string // name of the row that the user selected
-	filling bool   // the program changes the list, not the user
 	shown   row    // the row in detail
 
 	main               *ui.Main
@@ -174,23 +173,19 @@ func (w *window) handle() {
 	})
 
 	w.rows.On().LvnItemChanged(func(p *win.NMLISTVIEW) {
-		if !w.filling && p.UNewState&co.LVIS_SELECTED != 0 {
+		if p.UNewState&co.LVIS_SELECTED != 0 {
 			w.picked = w.view.Rows[p.IItem].Name
 			w.explain(w.view.Rows[p.IItem])
 		}
 	})
 	w.rows.On().NmCustomDraw(func(p *win.NMLVCUSTOMDRAW) co.CDRF {
-		switch p.Nmcd.DwDrawStage {
-		case co.CDDS_PREPAINT:
-			return co.CDRF_NOTIFYITEMDRAW
-		case co.CDDS_ITEMPREPAINT:
-			return co.CDRF_NOTIFYSUBITEMDRAW
-		case co.CDDS_ITEMPREPAINT | co.CDDS_SUBITEM:
-			p.ClrText = win.GetSysColor(co.COLOR_WINDOWTEXT)
-			if i := int(p.Nmcd.DwItemSpec); p.ISubItem == 0 && i < len(w.view.Rows) {
-				if color, ok := verdictColors[w.view.Rows[i].Level]; ok {
-					p.ClrText = color
-				}
+		if p.Nmcd.DwDrawStage != co.CDDS_ITEMPREPAINT|co.CDDS_SUBITEM {
+			return co.CDRF_NOTIFYSUBITEMDRAW // the same number as CDRF_NOTIFYITEMDRAW
+		}
+		p.ClrText = win.GetSysColor(co.COLOR_WINDOWTEXT)
+		if i := int(p.Nmcd.DwItemSpec); p.ISubItem == 0 && i < len(w.view.Rows) {
+			if color, ok := verdictColors[w.view.Rows[i].Level]; ok {
+				p.ClrText = color
 			}
 		}
 		return co.CDRF_DODEFAULT
@@ -259,8 +254,7 @@ func (w *window) refresh() {
 
 // fill updates the list. The row that the user selected stays selected, also in another place.
 func (w *window) fill(was, now []row) {
-	w.filling = true
-	defer func() { w.filling = false }()
+	defer func(picked string) { w.picked = picked }(w.picked) // a selection by the program is not a choice of the user
 	for i := len(was) - 1; i >= len(now); i-- {
 		w.rows.Item(i).Delete()
 	}
