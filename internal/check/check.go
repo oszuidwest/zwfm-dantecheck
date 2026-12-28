@@ -459,10 +459,10 @@ func judgeLatency(s dante.Snapshot) (Level, string, string) {
 		return Bad, found, "Late packets were reported or latency reached the limit. Audio may drop out."
 	case timing == Warning:
 		return Warning, found, "At most half of the latency setting is left as headroom."
-	case !share.Known:
-		return Unknown, found, share.Why
 	case total > 0:
 		return Warning, found, "The counters show " + count(int(total), "late packet", "late packets") + ". Click Start watch, or use --duration 5h, to see if the number rises."
+	case !share.Known:
+		return Unknown, found, share.Why
 	case missing:
 		return Unknown, found, ""
 	}

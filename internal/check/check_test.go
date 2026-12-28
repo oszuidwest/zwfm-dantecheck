@@ -126,7 +126,8 @@ func TestJudge(t *testing.T) {
 		{"little headroom", flows(measured(5*ms, 0, 0)), "Latency", Warning, "50%"},
 		{"no headroom", flows(measured(10*ms, 0, 0)), "Latency", Bad, "100%"},
 		{"late now", flows(measured(ms, 9, 2)), "Latency", Bad, "2 new late"},
-		{"late earlier", flows(measured(ms, 7, 0)), "Latency", Warning, "0 new late"},
+		{"late earlier, setting unknown", flows(dante.Flow{Peak: ms, Late: 7, Counted: true}), "Latency", Warning, "0 new late"},
+		{"late earlier, setting known", flows(measured(ms, 7, 0)), "Latency", Warning, "0 new late"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			f := healthy()
