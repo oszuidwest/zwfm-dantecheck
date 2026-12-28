@@ -79,13 +79,14 @@ func TestWatchGaps(t *testing.T) {
 	stale, fresh := sending(0), sending(0)
 	stale.Up = false
 	stale.Devices = []dante.Device{{Name: "Mixer", Silent: true, Heard: watchFrom}}
-	w.Add(watchFrom.Add(time.Second), fresh)
+	w.Add(watchFrom.Add(time.Second), dante.Snapshot{ListenFailed: true, Missing: "Adapter gone"})
 	w.Add(watchFrom.Add(time.Hour), stale) // the PC just woke up
 	for i := range 60 {
 		w.Add(watchFrom.Add(time.Hour+time.Duration(i+1)*time.Second), fresh)
 	}
 	w.Add(watchFrom.Add(3*time.Hour), stale) // and it slept again
-	expect(t, w, Unknown, "Measured for 1 min 1 s of 3 h, 2 events",
+	expect(t, w, Unknown, "Measured for 1 min of 3 h, 3 events",
+		"28 Dec 22:00:00  Adapter gone, over 1 s",
 		"28 Dec 22:00:01  No measurements: this PC was asleep or too busy, or its clock changed, over 59 min 59 s",
 		"28 Dec 23:01:00  No measurements: this PC was asleep or too busy, or its clock changed, over 1 h 59 min, 1 h 0 min 59 s after the previous one started")
 }

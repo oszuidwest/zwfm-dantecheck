@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -248,15 +249,8 @@ func TestMeters(t *testing.T) {
 		{Peak: ms, Limit: 10 * ms}, {Peak: ms}, // setting not known yet
 	}}).Meters
 	want := []meter{{Percent: 29, Class: "ok"}, {Percent: 50, Class: "warning"}, {Percent: 100, Class: "critical"}, {Percent: 10, Class: "critical"}, {Percent: 10, Class: "unknown"}}
-	if len(got) != len(want) {
-		t.Fatalf("%+v", got)
-	}
-	for i := range want {
-		if got[i].Percent != want[i].Percent || got[i].Class != want[i].Class {
-			t.Errorf("%+v, want %+v", got[i], want[i])
-		}
-	}
-	if got[0].Name != "A to B" {
-		t.Errorf("name %q", got[0].Name)
+	same := func(a, b meter) bool { return a.Percent == b.Percent && a.Class == b.Class }
+	if !slices.EqualFunc(got, want, same) || got[0].Name != "A to B" {
+		t.Errorf("%+v, want %+v", got, want)
 	}
 }
