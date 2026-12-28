@@ -60,58 +60,30 @@ func showWindow(s *session) (err error) {
 	return nil
 }
 
-// build describes the window. Windows creates it later, in RunAsMain.
+// build describes the window. Windows creates it later, in RunAsMain. It starts smaller than the
+// user can make it, because the layouts of windigo do not work when it returns to its first size.
 func (w *window) build() {
-	// Sizes are for a display without scaling. A small screen gets a shorter list.
-	width := min(ui.DpiX(900), int(win.GetSystemMetrics(co.SM_CXSCREEN)))
-	height := min(ui.DpiY(760), int(win.GetSystemMetrics(co.SM_CYSCREEN))*85/100)
 	pc, _ := os.Hostname()
-	w.main = ui.NewMain(ui.OptsMain().Title("dantecheck - "+pc).ClassIconId(1).Center(true).Size(width, height).
+	w.main = ui.NewMain(ui.OptsMain().Title("dantecheck - " + pc).ClassIconId(1).Size(ui.Dpi(640, 440)).
 		Style(co.WS_OVERLAPPEDWINDOW | co.WS_CLIPCHILDREN | co.WS_VISIBLE))
 	ui.NewStatic(w.main, ui.OptsStatic().Text("Network &adapter").Position(ui.Dpi(16, 19)))
-	w.adapters = ui.NewComboBox(w.main, ui.OptsComboBox())
-	w.run = ui.NewButton(w.main, ui.OptsButton().Text("&Run check"))
-	w.watch = ui.NewButton(w.main, ui.OptsButton().Text("&Watch..."))
-	w.stress = ui.NewButton(w.main, ui.OptsButton().Text("&Stress test..."))
-	w.title = ui.NewStatic(w.main, ui.OptsStatic().CtrlStyle(co.SS_NOPREFIX))
-	w.text = ui.NewStatic(w.main, ui.OptsStatic().CtrlStyle(co.SS_NOPREFIX))
-	w.band = ui.NewStatic(w.main, ui.OptsStatic().WndStyle(co.WS_CHILD|co.WS_VISIBLE|co.WS_CLIPSIBLINGS)) // behind the text
-	w.progress = ui.NewProgressBar(w.main, ui.OptsProgressBar())
-	w.rows = ui.NewListView(w.main, ui.OptsListView().
+	w.adapters = ui.NewComboBox(w.main, ui.OptsComboBox().Layout(ui.LAY_RESIZE_HOLD).Position(ui.Dpi(120, 15)).Width(ui.DpiX(146)))
+	w.run = ui.NewButton(w.main, ui.OptsButton().Layout(ui.LAY_MOVE_HOLD).Position(ui.Dpi(278, 14)).Width(ui.DpiX(110)).Text("&Run check"))
+	w.watch = ui.NewButton(w.main, ui.OptsButton().Layout(ui.LAY_MOVE_HOLD).Position(ui.Dpi(396, 14)).Width(ui.DpiX(110)).Text("&Watch..."))
+	w.stress = ui.NewButton(w.main, ui.OptsButton().Layout(ui.LAY_MOVE_HOLD).Position(ui.Dpi(514, 14)).Width(ui.DpiX(110)).Text("&Stress test..."))
+	w.title = ui.NewStatic(w.main, ui.OptsStatic().Layout(ui.LAY_RESIZE_HOLD).Position(ui.Dpi(32, 58)).Size(ui.Dpi(576, 36)).CtrlStyle(co.SS_NOPREFIX))
+	w.text = ui.NewStatic(w.main, ui.OptsStatic().Layout(ui.LAY_RESIZE_HOLD).Position(ui.Dpi(32, 96)).Size(ui.Dpi(576, 44)).CtrlStyle(co.SS_NOPREFIX))
+	w.band = ui.NewStatic(w.main, ui.OptsStatic().Layout(ui.LAY_RESIZE_HOLD).Position(ui.Dpi(16, 52)).Size(ui.Dpi(608, 92)).
+		WndStyle(co.WS_CHILD|co.WS_VISIBLE|co.WS_CLIPSIBLINGS)) // behind the text
+	w.progress = ui.NewProgressBar(w.main, ui.OptsProgressBar().Layout(ui.LAY_RESIZE_HOLD).Position(ui.Dpi(16, 148)).Size(ui.Dpi(608, 6)))
+	w.rows = ui.NewListView(w.main, ui.OptsListView().Layout(ui.LAY_RESIZE_RESIZE).Position(ui.Dpi(16, 160)).Size(ui.Dpi(608, 104)).
 		CtrlStyle(co.LVS_REPORT|co.LVS_NOSORTHEADER|co.LVS_SINGLESEL|co.LVS_SHOWSELALWAYS).
 		CtrlExStyle(co.LVS_EX_FULLROWSELECT|co.LVS_EX_DOUBLEBUFFER).
 		Column("Verdict", ui.DpiX(90)).Column("Check", ui.DpiX(200)).Column("Result", ui.DpiX(500)))
-	w.detail = ui.NewEdit(w.main, ui.OptsEdit().
+	w.detail = ui.NewEdit(w.main, ui.OptsEdit().Layout(ui.LAY_RESIZE_MOVE).Position(ui.Dpi(16, 272)).Width(ui.DpiX(608)).Height(ui.DpiY(136)).
 		CtrlStyle(co.ES_MULTILINE|co.ES_READONLY|co.ES_AUTOVSCROLL).
 		WndStyle(co.WS_CHILD|co.WS_VISIBLE|co.WS_TABSTOP|co.WS_VSCROLL))
 	w.status = ui.NewStatusBar(w.main, ui.OptsStatusBar().FlexPart(1, "").FixedPart(ui.DpiX(170), "Version "+Version))
-}
-
-// arrange puts the controls in a window of this size. The layouts of windigo do not come back
-// when the window returns to its first size, for example after maximizing.
-func (w *window) arrange(size win.SIZE) {
-	x, y, width, height := ui.DpiX, ui.DpiY, int(size.Cx), int(size.Cy)
-	// Without the old pixels: a button can already cover the old place of the next one.
-	place := func(control ui.Window, left, top, right, bottom int) {
-		_ = control.Hwnd().SetWindowPos(0, win.POINT{X: int32(left), Y: int32(top)},
-			win.SIZE{Cx: int32(right - left), Cy: int32(bottom - top)}, co.SWP_NOZORDER|co.SWP_NOACTIVATE|co.SWP_NOCOPYBITS)
-	}
-	left, right := x(16), width-x(16)
-	buttonWidth, gap := x(110), x(8)
-	buttons := right - 3*buttonWidth - 2*gap
-	place(w.adapters, x(120), y(15), buttons-x(12), y(41))
-	for i, button := range []*ui.Button{w.run, w.watch, w.stress} {
-		start := buttons + (buttonWidth+gap)*i
-		place(button, start, y(14), start+buttonWidth, y(40))
-	}
-	detail := height - y(136+8+24) // the status bar is below it
-	place(w.title, x(32), y(58), width-x(32), y(94))
-	place(w.text, x(32), y(96), width-x(32), y(140))
-	place(w.band, left, y(52), right, y(144))
-	place(w.progress, left, y(148), right, y(154))
-	place(w.rows, left, y(160), right, detail-y(8))
-	place(w.detail, left, detail, right, detail+y(136))
-	w.rows.LastCol().SetWidthToFill()
 }
 
 // handle connects the controls to the session.
@@ -121,6 +93,10 @@ func (w *window) handle() {
 		setFont(w.title, 20, co.FW_SEMIBOLD)
 		setFont(w.text, 11, co.FW_NORMAL)
 		w.refresh()
+		// Sizes are for a display without scaling. A small screen gets a shorter list.
+		screen := win.SIZE{Cx: win.GetSystemMetrics(co.SM_CXSCREEN), Cy: win.GetSystemMetrics(co.SM_CYSCREEN)}
+		size := win.SIZE{Cx: min(int32(ui.DpiX(916)), screen.Cx), Cy: min(int32(ui.DpiY(799)), screen.Cy*85/100)}
+		_ = w.main.Hwnd().MoveWindow(win.POINT{X: (screen.Cx - size.Cx) / 2, Y: (screen.Cy - size.Cy) / 2}, size, false)
 		_ = w.main.Hwnd().SetTimer(timer, int(refreshEvery/time.Millisecond))
 		return 0
 	})
@@ -132,10 +108,10 @@ func (w *window) handle() {
 	w.main.On().WmGetMinMaxInfo(func(p ui.WmGetMinMaxInfo) {
 		p.Info().PtMinTrackSize = win.POINT{X: int32(ui.DpiX(720)), Y: int32(ui.DpiY(500))}
 	})
-	w.main.On().WmSize(func(p ui.WmSize) {
-		if p.Request() != co.SIZE_REQ_MINIMIZED {
-			w.arrange(p.ClientAreaSize())
-		}
+	w.main.On().WmSize(func(ui.WmSize) {
+		w.rows.LastCol().SetWidthToFill()
+		// Without the old pixels: a button can already cover the old place of the next one.
+		_ = w.main.Hwnd().RedrawWindow(nil, 0, co.RDW_INVALIDATE|co.RDW_ERASE|co.RDW_ALLCHILDREN)
 	})
 
 	w.main.On().WmCtlColorStatic(func(p ui.WmCtlColor) win.HBRUSH {
