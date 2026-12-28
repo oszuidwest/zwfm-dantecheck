@@ -1,0 +1,32 @@
+---
+name: Release
+
+"on":
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version (edge, vX.Y.Z, or X.Y.Z auto-prefixed)'
+        required: true
+        default: 'edge'
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    name: Checks
+    uses: ./.github/workflows/ci.yml
+
+  release:
+    needs:
+      - checks
+    uses: oszuidwest/.github-templates/.github/workflows/go-release.yml@v3
+    with:
+      project-name: dantecheck
+      ldflags-target: main
+      build-matrix: '[{"os":"windows","arch":"amd64"}]'
+      version: ${{ inputs.version }}
+    permissions:
+      contents: write

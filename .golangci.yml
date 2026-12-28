@@ -1,0 +1,37 @@
+version: "2"
+
+linters:
+  enable:
+    - gocritic
+    - gocyclo
+    - godot
+    - godoclint
+    - dupword
+    - misspell
+    - errorlint
+    - gosec
+    - nilerr
+    - unparam
+    - unconvert
+    - bodyclose
+  settings:
+    errcheck:
+      exclude-functions:
+        - fmt.Fprint
+        - fmt.Fprintf
+        - fmt.Fprintln
+    gocyclo:
+      min-complexity: 20
+    godot:
+      scope: toplevel
+    gosec:
+      excludes:
+        - G103 # Windows calls need unsafe pointers
+        - G115 # packets have fields of a fixed size
+        - G204 # the stress test starts cmd.exe
+        - G304 # no path comes from someone else
+  exclusions:
+    rules:
+      - path: _test\.go
+        linters:
+          - gocyclo
