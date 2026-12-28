@@ -243,9 +243,6 @@ func (p *page) view(all []dante.Adapter, now time.Time) pageView {
 }
 
 func stressRows(e examination) []row {
-	if !e.Listened {
-		return nil
-	}
 	var rows []row
 	for i, phase := range e.Planned {
 		switch {

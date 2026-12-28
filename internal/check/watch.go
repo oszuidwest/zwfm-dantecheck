@@ -38,7 +38,7 @@ func (e Event) String() string {
 		text += ", duration " + Duration(lasted)
 	}
 	if e.Previous > 0 {
-		text += ", " + Duration(e.Previous) + " after the previous one started"
+		text += ", " + Duration(e.Previous) + " after the previous such event started"
 	}
 	return text
 }

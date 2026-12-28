@@ -93,7 +93,7 @@ func TestJudge(t *testing.T) {
 		{"no known options", func(f *Facts) { f.Savings.Value = nil }, "Power-saving options", Unknown, "No known"},
 		{"adapter may turn off", func(f *Facts) { f.PowerOff.Value = true }, "Power Management", Warning, "can turn off"},
 		{"discarded packets", func(f *Facts) { f.Drops.Value.Discards = 3 }, "Packet errors", Warning, "3 discarded"},
-		{"counters rise", func(f *Facts) { f.Drops.Value = Drops{Discards: 5, New: 2} }, "Packet errors", Warning, "2 during this check"},
+		{"counters rise", func(f *Facts) { f.Drops.Value = Drops{Discards: 5, New: 2} }, "Packet errors", Warning, "2 of them during this check"},
 		{"economical plan", func(f *Facts) { f.Plan.Value.Minimum = 5 }, "Power plan", Warning, "5%"},
 		{"goes to sleep", func(f *Facts) { f.Sleep.Value.Standby = 30 * time.Minute }, "Sleep", Warning, "Sleep after 30 min"},
 		{"hibernates", func(f *Facts) { f.Sleep.Value.Hibernate = 3 * time.Hour }, "Sleep", Warning, "Hibernate after 3 h"},
@@ -115,6 +115,7 @@ func TestJudge(t *testing.T) {
 			f.Network.Value.Heard, f.Network.Value.Up, f.Network.Value.Missing = time.Time{}, false, "Not heard" // but a receiver asked for its audio
 		}, "Latency", Unknown, "1 flow."},
 		{"Dante on this PC is gone", func(f *Facts) { f.Network.Value.Up, f.Network.Value.Missing = false, "Gone" }, "Latency", Bad, "Gone"},
+		{"no flows", flows("No audio flows"), "Latency", Unknown, "No audio flows"},
 		{"no latency", flows("Latency", dante.Flow{}), "Latency", Unknown, "No latency measured"},
 		{"setting unknown", flows("Setting", dante.Flow{Peak: 2 * ms}, dante.Flow{Peak: ms}), "Latency", Unknown, "Peak latency up to 2.0 ms with an unknown latency setting"},
 		{"one setting unknown", flows("Setting", dante.Flow{Peak: 8 * ms}, dante.Flow{Peak: ms}, measured(2*ms, 0, 0)), "Latency", Unknown, "Peak latency up to 20% of the latency setting (2.0 ms), peak latency up to 8.0 ms with an unknown latency setting, 0 new late packets reported"},

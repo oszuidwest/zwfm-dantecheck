@@ -67,7 +67,7 @@ The download has the version in its name. Rename it to `dantecheck.exe` first.
 | Network throttling | Windows limits network traffic while audio plays | [Audinate][throttling] |
 | Dante Virtual Soundcard | its services are not running (problem) | |
 | Dante devices | a device is in another subnet (problem), or more than 10% of its status messages are missing or late | |
-| Latency | new late packets, a peak latency at or above the latency setting, or no more status messages from this PC (problem); a peak latency of 50% or more, or earlier late packets (warning) | |
+| Latency | new late packets, a peak latency at or above the latency setting, or no more status messages from this PC (problem); a peak latency from 50% to below 100%, or earlier late packets (warning) | |
 
 **Driver.** A classic NDIS driver handles packets with priority. With NetAdapterCx, a normal Windows thread can do that work, and it has to wait when the processor is busy. On one of our PCs this made packets late, and the classic driver of the same maker solved it.
 

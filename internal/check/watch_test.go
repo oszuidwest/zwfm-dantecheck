@@ -53,7 +53,7 @@ func TestWatchShowsPattern(t *testing.T) {
 	run(5*time.Hour+time.Second, sending(12))
 	expect(t, w, Bad, "Measured for 5 h 0 min 1 s, 2 events",
 		"28 Dec 23:00:01  PC to Mixer, flow 2: 5 late packets, latency up to 2.0 ms, duration 4 s",
-		"29 Dec 03:00:01  PC to Mixer, flow 2: 7 late packets, latency up to 2.0 ms, 4 h after the previous one started")
+		"29 Dec 03:00:01  PC to Mixer, flow 2: 7 late packets, latency up to 2.0 ms, 4 h after the previous such event started")
 	var out strings.Builder
 	WriteWatch(&out, w.Events(), sending(12))
 	if !strings.Contains(out.String(), "PC to Mixer, flow 2: peak latency 2.0 ms of 6.0 ms at 28 Dec 22:00:00, 12 late packets") {
@@ -91,7 +91,7 @@ func TestWatchGaps(t *testing.T) {
 	expect(t, w, Unknown, "Measured for 1 min of 3 h, 3 events",
 		"28 Dec 22:00:00  Adapter gone, duration 1 s",
 		"28 Dec 22:00:01  No measurements: this PC was asleep or too busy, or its clock changed, duration 59 min 59 s",
-		"28 Dec 23:01:00  No measurements: this PC was asleep or too busy, or its clock changed, duration 1 h 59 min, 1 h 0 min 59 s after the previous one started")
+		"28 Dec 23:01:00  No measurements: this PC was asleep or too busy, or its clock changed, duration 1 h 59 min, 1 h 0 min 59 s after the previous such event started")
 }
 
 func TestWatchSilence(t *testing.T) {
@@ -109,7 +109,7 @@ func TestWatchSilence(t *testing.T) {
 	expect(t, w, Warning, "Measured for 4 min of 6 min, 3 events",
 		"28 Dec 22:00:50  No status messages from Mixer, duration 1 min 10 s",
 		"28 Dec 22:03:00  Adapter gone, duration 2 min",
-		"28 Dec 22:05:00  No status messages from Mixer, duration 1 min, 4 min 10 s after the previous one started")
+		"28 Dec 22:05:00  No status messages from Mixer, duration 1 min, 4 min 10 s after the previous such event started")
 }
 
 func TestWatchSilentPC(t *testing.T) {
@@ -122,7 +122,7 @@ func TestWatchSilentPC(t *testing.T) {
 	s.Heard = watchFrom.Add(80 * time.Second)
 	run(100*time.Second, s)
 	expect(t, w, Warning, "Measured for 1 min 40 s, 2 events", "28 Dec 22:00:00  No status messages from Dante on this PC, duration 1 min",
-		"28 Dec 22:01:20  No status messages from Dante on this PC, duration 20 s, 1 min 20 s after the previous one started")
+		"28 Dec 22:01:20  No status messages from Dante on this PC, duration 20 s, 1 min 20 s after the previous such event started")
 	w, run = overnight()
 	run(time.Minute, dante.Snapshot{Missing: "No Dante"})
 	expect(t, w, Unknown, "Measured for 1 min, 0 events")
