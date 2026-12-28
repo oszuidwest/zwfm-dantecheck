@@ -295,7 +295,7 @@ func judgeAdapter(f Facts) []Result {
 				found := fmt.Sprintf("%d discarded, %d with errors since the adapter started", d.Discards, d.Errors)
 				switch {
 				case d.New > 0:
-					return Warning, fmt.Sprintf("%s, %d of them during this check", found, d.New),
+					return Warning, fmt.Sprintf("%s. %d during this check", found, d.New),
 						"Check the cable, the switch port and the driver. If packets are discarded, a higher Receive Buffers value can help."
 				case d.Discards+d.Errors > 0:
 					return Warning, found, "Run the check again later to see if these counts rise."

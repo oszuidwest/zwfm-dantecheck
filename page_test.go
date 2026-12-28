@@ -231,7 +231,7 @@ func TestBanner(t *testing.T) {
 		{examination{Done: true, Results: []check.Result{good, slow}}, "warning", "Warnings: 1."},
 		{examination{Done: true, Results: []check.Result{slow, broken}}, "critical", "Problems: 1, warnings: 1."},
 		{examination{Done: true, Results: []check.Result{slow, broken, late}}, "critical", "Fix first: Link speed, Power plan. Then"},
-		{examination{Done: true, Results: []check.Result{good}, Tested: []check.Result{good, late, good}}, "critical", "No other check shows a cause"},
+		{examination{Done: true, Results: []check.Result{good}, Tested: []check.Result{late, good}}, "critical", "No other check shows a cause"},
 		{examination{Done: true, Results: []check.Result{good}, Tested: []check.Result{good, late}}, "critical", "No other check shows a cause"},
 		{examination{Done: true, Results: []check.Result{good, result("Driver", check.Unknown)}}, "", "Unknown: 1."},
 		{examination{Done: true, Stopped: true, Results: []check.Result{good}}, "", "Stopped: These are the results so far. No problems found"},
@@ -254,7 +254,7 @@ func TestPageAdapterGone(t *testing.T) {
 	if err := pageTemplate.Execute(&text, p.view([]dante.Adapter{{Name: "Wi-Fi"}}, time.Now())); err != nil {
 		t.Fatal(err)
 	}
-	contains(t, text.String(), `<option value="" selected>Choose an adapter</option>`) // else these results seem to be of Wi-Fi
+	contains(t, text.String(), `<option value="" selected>Choose an adapter</option>`, "Click Run check.</p>") // else these results seem to be of Wi-Fi
 }
 
 func TestMeters(t *testing.T) {

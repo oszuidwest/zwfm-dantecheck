@@ -39,7 +39,7 @@
 </section>
 <section class="conclusion other" role="status">
 <h1>Not checked yet</h1>
-<p>Click Run check. The last results are for adapter {{.Adapter}}.</p>
+<p>Click Run check.{{if .Results}} The last results are for adapter {{.Adapter}}.{{end}}</p>
 </section>
 <div id="list">
 {{range $g, $group := .Groups}}{{if .Rows}}<section>

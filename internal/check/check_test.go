@@ -93,7 +93,7 @@ func TestJudge(t *testing.T) {
 		{"no known options", func(f *Facts) { f.Savings.Value = nil }, "Power-saving options", Unknown, "No known"},
 		{"adapter may turn off", func(f *Facts) { f.PowerOff.Value = true }, "Power Management", Warning, "can turn off"},
 		{"discarded packets", func(f *Facts) { f.Drops.Value.Discards = 3 }, "Packet errors", Warning, "3 discarded"},
-		{"counters rise", func(f *Facts) { f.Drops.Value = Drops{Discards: 5, New: 2} }, "Packet errors", Warning, "2 of them during this check"},
+		{"counters rise", func(f *Facts) { f.Drops.Value = Drops{Discards: 5, New: 2} }, "Packet errors", Warning, ". 2 during this check"},
 		{"economical plan", func(f *Facts) { f.Plan.Value.Minimum = 5 }, "Power plan", Warning, "5%"},
 		{"goes to sleep", func(f *Facts) { f.Sleep.Value.Standby = 30 * time.Minute }, "Sleep", Warning, "Sleep after 30 min"},
 		{"hibernates", func(f *Facts) { f.Sleep.Value.Hibernate = 3 * time.Hour }, "Sleep", Warning, "Hibernate after 3 h"},
@@ -174,7 +174,7 @@ func TestRecountWithoutAdapter(t *testing.T) {
 
 func TestDropsUntil(t *testing.T) {
 	t.Parallel()
-	for now, want := range map[Drops]uint64{{Discards: 4}: 0, {Discards: 4, Errors: 3}: 3, {Discards: 1, Errors: 1}: 2} { // at last it started again
+	for now, want := range map[Drops]uint64{{Discards: 4}: 0, {Discards: 4, Errors: 3}: 3, {Discards: 1}: 1} { // at last it started again
 		if got := (Drops{Discards: 3, Errors: 1}).until(now); got != want {
 			t.Errorf("to %+v: %d", now, got)
 		}
