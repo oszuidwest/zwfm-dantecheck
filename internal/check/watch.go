@@ -69,7 +69,7 @@ func (w *Watch) Add(now time.Time, s dante.Snapshot) bool {
 	now, before := now.Round(0), w.total
 	gap := ""
 	if step := now.Sub(w.last); step > maxGap {
-		gap = "No measurements: this PC was asleep or too busy, or its clock changed"
+		gap = "No measurements (sleep, high load or a clock change)"
 	} else if s.ListenFailed {
 		gap = s.Missing
 	}
@@ -139,7 +139,7 @@ func (w *Watch) Events() []Event {
 // Result sums up the watch.
 func (w *Watch) Result() Result {
 	r := Result{Name: "Events", Level: w.worst, Symptom: true,
-		About: "Late packets, missing status messages and gaps in the measurement. \"Other flow\" means no known link to this PC at that time. To find a cause, compare the times with Event Viewer (eventvwr.msc)."}
+		About: "Late packets, 10 seconds or more without status messages, and gaps in the measurement. \"Other flow\" means no known link to this PC at that time. To find a cause, compare the times with Event Viewer (eventvwr.msc)."}
 	total := w.last.Sub(w.start)
 	r.Found = "Measured for " + Duration(total-w.missed)
 	if w.missed >= time.Second {

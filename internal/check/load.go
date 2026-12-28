@@ -44,7 +44,7 @@ func Phases() []Phase {
 		{Name: "Memory", Length: short, threads: 1, memory: 32 << 20, full: true},
 		{Name: "Disk and bursts", Length: short, threads: 2, on: 300 * ms, off: 700 * ms, writers: 4},
 		{Name: "Starting programs", Length: short, threads: 1, programs: true},
-		{Name: "All cores, 90 s", Length: 90 * time.Second, threads: 1, full: true},
+		{Name: "All cores for 90 s", Length: 90 * time.Second, threads: 1, full: true},
 	}
 }
 

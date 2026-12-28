@@ -92,8 +92,8 @@ func TestWatchGaps(t *testing.T) {
 	w.Add(watchFrom.Add(3*time.Hour), stale) // and it slept again
 	expect(t, w, Unknown, "Measured for 1 min of 3 h, 3 events",
 		"28 Dec 22:00:00  Adapter gone, duration 1 s",
-		"28 Dec 22:00:01  No measurements: this PC was asleep or too busy, or its clock changed, duration 59 min 59 s",
-		"28 Dec 23:01:00  No measurements: this PC was asleep or too busy, or its clock changed, duration 1 h 59 min, 1 h 0 min 59 s after the previous such event started")
+		"28 Dec 22:00:01  No measurements (sleep, high load or a clock change), duration 59 min 59 s",
+		"28 Dec 23:01:00  No measurements (sleep, high load or a clock change), duration 1 h 59 min, 1 h 0 min 59 s after the previous such event started")
 }
 
 func TestWatchSilence(t *testing.T) {
