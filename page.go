@@ -241,8 +241,11 @@ func (p *page) view(all []dante.Adapter, now time.Time) pageView {
 		if !e.Listened && r.Live && r.Level == check.Unknown {
 			shown.Class, shown.Says, shown.Advice = "wait", "in progress", ""
 		}
+		if i == 0 {
+			shown.Events = newest(e.Events)
+		}
 		if e.Watch && i == 0 {
-			shown.Events, shown.Note = newest(e.Events), "Report: "+e.Report
+			shown.Note = "Report: " + e.Report
 			if e.Unsaved != "" {
 				shown.Note = "The report could not be saved: " + e.Unsaved
 			}

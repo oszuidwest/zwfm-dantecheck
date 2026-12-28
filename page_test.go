@@ -72,7 +72,7 @@ func TestPage(t *testing.T) {
 	contains(t, text, "Listening to the Dante network", "data-busy", "Stop")
 
 	text = finished(t, get)
-	contains(t, text, "<h2>Network adapter</h2>", "<h2>Dante</h2>", " to ", `class="meter`, `aria-label="About Latency"`, "Run again", "Start watch", "Start stress test", "Audio that may drop out during the test: <b>", "MIXER to STUDIO-PC")
+	contains(t, text, "Other flow, ", " to MIXER, flow 1: ", "<h2>Network adapter</h2>", "<h2>Dante</h2>", " to ", `class="meter`, `aria-label="About Latency"`, "Run again", "Start watch", "Start stress test", "Audio that may drop out during the test: <b>", "MIXER to STUDIO-PC")
 	if strings.Contains(text, "Quiet") {
 		t.Error("the stress test ran without a request")
 	}
