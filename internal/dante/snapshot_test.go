@@ -116,6 +116,7 @@ func TestRestart(t *testing.T) {
 	n.hear(start, pcID, 1, 5*time.Millisecond, 100)
 	now := start.Add(Gone)
 	n.hear(now, pcID, 2, 2*time.Millisecond, 103)
+	n.hear(now, pcID, 3, 0, 103) // back to normal, but the gap still counts
 	if s := n.snapshot(now); !n.devices[pcID].interrupted || s.Flows[0].NewLate != 3 {
 		t.Errorf("10 seconds of silence: %+v", s)
 	}
@@ -123,13 +124,13 @@ func TestRestart(t *testing.T) {
 	if s := n.snapshot(now); len(s.Flows) != 1 || s.Flows[0].Peak != 0 || s.Flows[0].NewLate != 0 || n.devices[pcID].interrupted {
 		t.Errorf("a new measurement: %+v", s)
 	}
-	n.hear(now.Add(time.Second), pcID, 3, time.Millisecond, 104)
-	n.hear(now.Add(2*time.Second), pcID, 4, 0, 0) // the receiver restarted too
+	n.hear(now.Add(time.Second), pcID, 4, time.Millisecond, 104)
+	n.hear(now.Add(2*time.Second), pcID, 5, 0, 0) // the receiver restarted too
 	if s := n.snapshot(now); s.Flows[0].Peak != time.Millisecond || s.Flows[0].NewLate != 1 || n.devices[pcID].interrupted {
 		t.Errorf("after the restart: %+v", s)
 	}
 	n.devices[pcID].flows[0].lateAt = start // no count for a while, and then it comes back
-	if n.hear(now.Add(lateStale-Gone), pcID, 5, 0, 0); !n.devices[pcID].interrupted {
+	if n.hear(now.Add(lateStale-Gone), pcID, 6, 0, 0); !n.devices[pcID].interrupted {
 		t.Error("the missing count is forgotten")
 	}
 	n.Restart()

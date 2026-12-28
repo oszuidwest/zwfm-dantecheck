@@ -72,10 +72,11 @@ type flow struct {
 
 // NewNetwork prepares to listen on this adapter.
 func NewNetwork(a Adapter, groups Groups) (*Network, error) {
-	id, err := deviceID(a.HardwareAddr)
-	if err != nil {
-		return nil, err
+	mac := []byte(a.HardwareAddr)
+	if len(mac) != 6 {
+		return nil, errors.New("this adapter has no standard MAC address")
 	}
+	id := fmt.Sprintf("%xfffe%x", mac[:3], mac[3:])
 	return &Network{id: id, groups: groups, adapter: a, devices: map[string]*device{}, announced: map[string]*announcement{}}, nil
 }
 

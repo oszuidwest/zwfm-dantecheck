@@ -1,7 +1,6 @@
 package dante
 
 import (
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"net"
@@ -59,12 +58,4 @@ func newAdapter(ifi net.Interface) (Adapter, error) {
 		return Adapter{}, errors.New("the network adapter has no IPv4 address")
 	}
 	return Adapter{Interface: ifi, IP: found.Addr(), Subnet: found.Masked()}, nil
-}
-
-// deviceID is the ID that Dante uses on an adapter with this MAC address.
-func deviceID(mac net.HardwareAddr) (string, error) {
-	if len(mac) != 6 {
-		return "", errors.New("this adapter has no standard MAC address")
-	}
-	return hex.EncodeToString(mac[:3]) + "fffe" + hex.EncodeToString(mac[3:]), nil
 }

@@ -1,6 +1,7 @@
 package check
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"errors"
@@ -76,7 +77,7 @@ func (l Load) Run(ctx context.Context, phases []Phase, done func(Result)) {
 // reports whether a late packet stops the test.
 func (l Load) phase(ctx context.Context, p Phase) (r Result, stopped bool) {
 	l.Network.Restart()
-	times, busyErr := coreTimes()
+	before, errBefore := coreTimes()
 	loading, stop := context.WithTimeout(ctx, p.Length)
 	defer stop()
 	loaded := make(chan error, 1)
@@ -88,7 +89,8 @@ func (l Load) phase(ctx context.Context, p Phase) (r Result, stopped bool) {
 	}
 	<-loading.Done()
 	loadErr := <-loaded
-	busy, busyErr := quietest(times, busyErr)
+	after, errAfter := coreTimes()
+	busy, busyErr := quietest(before, after), cmp.Or(errBefore, errAfter)
 	dante.Sleep(ctx, l.Pause)
 
 	s := l.Network.Snapshot()
@@ -118,22 +120,15 @@ func (l Load) phase(ctx context.Context, p Phase) (r Result, stopped bool) {
 	return r, stopped
 }
 
-// quietest returns the load of the quietest core since the previous reading.
-func quietest(before []coreTime, err error) (float64, error) {
-	if err != nil {
-		return 0, err
-	}
-	after, err := coreTimes()
-	if err != nil {
-		return 0, err
-	}
+// quietest returns the load of the quietest core between two readings.
+func quietest(before, after []coreTime) float64 {
 	lowest := 100.0
 	for i := range min(len(before), len(after)) {
 		if total := after[i].total() - before[i].total(); total > 0 {
 			lowest = min(lowest, 100-100*float64(after[i].idle-before[i].idle)/float64(total))
 		}
 	}
-	return lowest, nil
+	return lowest
 }
 
 // coreTime is the time of a core since startup, as Windows returns it in

@@ -181,8 +181,6 @@ type row struct {
 	check.Result
 	Class, Says string
 	Meters      []meter
-	Events      []check.Event // newest first
-	Note        string
 }
 
 // meter is the latency of one flow next to its latency setting.
@@ -202,25 +200,22 @@ type banner struct {
 }
 
 type pageView struct {
-	PC, Version, Adapter string
-	Adapters             []dante.Adapter
-	Busy, More           bool
-	Refresh              int      // in milliseconds
-	Flows                []string // to and from this PC
-	Banner               banner
-	Groups               []rowGroup
+	examination // with only the last events, newest first: the report has more
+	PC, Version string
+	Adapters    []dante.Adapter
+	Busy        bool
+	Flows       []string // to and from this PC
+	Banner      banner
+	Groups      []rowGroup
 }
 
 func (p *page) view(all []dante.Adapter, now time.Time) pageView {
 	pc, _ := os.Hostname()
 	e := p.latest
-	v := pageView{PC: pc, Version: Version, Adapter: e.Adapter, Adapters: all, Busy: p.stop != nil}
-	v.More = !v.Busy && e.Done
-	v.Banner = bannerOf(e, p.problem, now)
-	if v.Refresh = 500; e.Watch {
-		v.Refresh = 2000 // this can take a night
-	}
-	for i, r := range e.Results {
+	v := pageView{examination: e, PC: pc, Version: Version, Adapters: all, Busy: p.stop != nil, Banner: bannerOf(e, p.problem, now)}
+	v.Events = slices.Clone(e.Events[max(0, len(e.Events)-20):])
+	slices.Reverse(v.Events)
+	for _, r := range e.Results {
 		if len(v.Groups) == 0 || v.Groups[len(v.Groups)-1].Name != r.Group {
 			v.Groups = append(v.Groups, rowGroup{Name: r.Group})
 		}
@@ -228,16 +223,6 @@ func (p *page) view(all []dante.Adapter, now time.Time) pageView {
 		shown := rowOf(r)
 		if !e.Listened && r.Live && r.Level == check.Unknown {
 			shown.Class, shown.Says, shown.Advice = "wait", "in progress", ""
-		}
-		if i == 0 {
-			shown.Events = slices.Clone(e.Events[max(0, len(e.Events)-20):]) // the report has more
-			slices.Reverse(shown.Events)
-		}
-		if e.Watch && i == 0 {
-			shown.Note = "Report: " + e.Report
-			if e.Unsaved != "" {
-				shown.Note = "The report could not be saved: " + e.Unsaved
-			}
 		}
 		for _, f := range r.Flows {
 			if name := f.Sender + " to " + f.Receiver; !slices.Contains(v.Flows, name) {

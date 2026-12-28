@@ -8,7 +8,7 @@
 <link rel="stylesheet" href="/static/page.css">
 <script src="/static/page.js" defer></script>
 </head>
-<body{{if .Busy}} data-busy="{{.Refresh}}"{{end}}>
+<body{{if .Busy}} data-busy="{{if .Watch}}2000{{else}}500{{end}}"{{end}}>
 <svg hidden>
 <symbol id="ok" viewBox="0 0 24 24"><circle class="shape" cx="12" cy="12" r="11"/><path class="mark" d="M7 12.5l3.5 3.5L17 9"/></symbol>
 <symbol id="warning" viewBox="0 0 24 24"><path class="shape" d="M12 2.5L23 21.5H1z"/><path class="mark" d="M12 9.5v5M12 17.9v.1"/></symbol>
@@ -49,14 +49,14 @@
 {{if .Advice}}<p class="advice">{{.Advice}}</p>{{end}}
 {{if .Meters}}<dl>{{range .Meters}}
 <dt>{{.Name}}</dt><dd><svg class="meter {{.Class}}" aria-hidden="true"><rect class="track" width="100%" height="100%"/><rect class="fill" width="{{.Percent}}%" height="100%"/></svg>{{.Text}}</dd>{{end}}</dl>{{end}}
-{{if .Events}}<ol>{{range .Events}}
+{{if and (eq $g 0) (eq $i 0)}}{{if $.Events}}<ol>{{range $.Events}}
 <li>{{.}}</li>{{end}}</ol>{{end}}
-{{if .Note}}<p class="note">{{.Note}}</p>{{end}}
+{{if $.Watch}}<p class="note">{{if $.Unsaved}}The report could not be saved: {{$.Unsaved}}{{else}}Report: {{$.Report}}{{end}}</p>{{end}}{{end}}
 </div></li>
 {{end}}</ul>
 </section>
 {{end}}</div>
-<div id="more">{{if .More}}<section class="more">
+<div id="more">{{if and .Done (not .Busy)}}<section class="more">
 <h2>Does the problem come and go?</h2>
 <p>Watch keeps listening until you stop it, for example overnight, and for at most 7 days. It lists when packets were late and puts almost no load on this PC. The report is saved on this PC.</p>
 <form method="post" action="/start">
