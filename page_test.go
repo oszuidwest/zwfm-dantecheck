@@ -232,7 +232,7 @@ func TestBanner(t *testing.T) {
 		{examination{Done: true, Results: []check.Result{slow, broken, result("Sleep", check.Warning), late}}, "critical", "Fix first: Link speed, Power plan, Sleep. Then"},
 		{examination{Done: true, Results: []check.Result{good}, Tested: []check.Result{late, good}}, "critical", "No other check shows a cause"},
 		{examination{Done: true, Results: []check.Result{good}, Tested: []check.Result{good, late}}, "critical", "No other check shows a cause"},
-		{examination{Done: true, Results: []check.Result{good, result("Driver", check.Unknown)}}, "", "Unknown: 1."},
+		{examination{Done: true, Results: []check.Result{good, result("Driver", check.Unknown), result("Sleep", check.Unknown)}}, "", "Unknown: 2."},
 		{examination{Done: true, Stopped: true, Results: []check.Result{good}}, "", "Stopped: These are the results so far. No problems found"},
 		{examination{Done: true, Stopped: true, Results: []check.Result{good, result("Driver", check.Unknown)}}, "", "Stopped: These are the results so far. Unknown: 1."},
 		{examination{Done: true, Stopped: true, Results: []check.Result{good, slow}}, "warning", "Warnings found: These are the results so far. Look at"},
