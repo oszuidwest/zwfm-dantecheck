@@ -88,7 +88,7 @@ func Collect(a dante.Adapter) Facts {
 func readRow(ifi net.Interface) (*windows.MibIfRow2, error) {
 	row := windows.MibIfRow2{InterfaceIndex: uint32(ifi.Index)}
 	if err := windows.GetIfEntry2Ex(windows.MibIfEntryNormal, &row); err != nil {
-		return nil, fmt.Errorf("read the network adapter: %w", err)
+		return nil, fmt.Errorf("cannot read the network adapter: %w", err)
 	}
 	return &row, nil
 }
@@ -112,7 +112,7 @@ func readMedium(row *windows.MibIfRow2, key registry.Key) (Medium, error) {
 	}
 	device, _, err := key.GetStringValue("DeviceInstanceID")
 	if err != nil {
-		return 0, fmt.Errorf("read the device ID of the adapter: %w", err)
+		return 0, fmt.Errorf("cannot read the device ID of the adapter: %w", err)
 	}
 	bus, _, _ := strings.Cut(device, `\`)
 	return map[string]Medium{"PCI": Wired, "USB": USB}[strings.ToUpper(bus)], nil // anything else is Virtual
@@ -126,7 +126,7 @@ func readPowerOff(key registry.Key) (bool, error) {
 		return true, nil
 	}
 	if err != nil {
-		return false, fmt.Errorf("read the power management of the adapter: %w", err)
+		return false, fmt.Errorf("cannot read the Power Management setting of the adapter: %w", err)
 	}
 	return v&disablePM == 0, nil
 }
@@ -134,7 +134,7 @@ func readPowerOff(key registry.Key) (bool, error) {
 func readFlowControl(key registry.Key) (Setting, error) {
 	s := readSetting(key, "*FlowControl", "Flow Control")
 	if s.Value == "" {
-		return s, errors.New("this driver has no such setting")
+		return s, errors.New("no Flow Control setting found")
 	}
 	return s, nil
 }
@@ -151,12 +151,12 @@ func readSetting(adapter registry.Key, value, name string) Setting {
 func adapterKey(guid string) (registry.Key, error) {
 	class, err := registry.OpenKey(registry.LOCAL_MACHINE, classPath, registry.ENUMERATE_SUB_KEYS)
 	if err != nil {
-		return 0, fmt.Errorf("read the network adapters: %w", err)
+		return 0, fmt.Errorf("cannot read the network adapters: %w", err)
 	}
 	defer func() { _ = class.Close() }()
 	names, err := class.ReadSubKeyNames(-1)
 	if err != nil {
-		return 0, fmt.Errorf("read the network adapters: %w", err)
+		return 0, fmt.Errorf("cannot read the network adapters: %w", err)
 	}
 	for _, name := range names {
 		k, err := registry.OpenKey(class, name, registry.QUERY_VALUE)
@@ -177,7 +177,7 @@ func readDriver(adapter registry.Key) (Driver, error) {
 	d.Provider, _, _ = adapter.GetStringValue("ProviderName")
 	device, _, err := adapter.GetStringValue("DeviceInstanceID")
 	if err != nil {
-		return Driver{}, fmt.Errorf("read the device ID of the adapter: %w", err)
+		return Driver{}, fmt.Errorf("cannot read the device ID of the adapter: %w", err)
 	}
 	service, err := readValue(registry.LOCAL_MACHINE, enumPath+device, "Service", registry.Key.GetStringValue)
 	if err != nil {
@@ -193,13 +193,13 @@ func readDriver(adapter registry.Key) (Driver, error) {
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return Driver{}, fmt.Errorf("read the driver: %w", err)
+		return Driver{}, fmt.Errorf("cannot read the driver file: %w", err)
 	}
 	d.File, d.Cx = filepath.Base(path), usesNetAdapterCx(data)
 	return d, nil
 }
 
-var errNoValue = errors.New("the setting was not found")
+var errNoValue = errors.New("the value does not exist")
 
 // readValue reads one value of a key with get. Without that value, the error is errNoValue.
 func readValue[T any](root registry.Key, path, name string, get func(registry.Key, string) (T, uint32, error)) (v T, err error) {
@@ -212,7 +212,7 @@ func readValue[T any](root registry.Key, path, name string, get func(registry.Ke
 		}
 	}
 	if err != nil {
-		err = fmt.Errorf("read the registry, %s: %w", name, err)
+		err = fmt.Errorf("cannot read the registry value %s: %w", name, err)
 	}
 	return v, err
 }
@@ -273,7 +273,7 @@ func readPlan(id, group, setting *windows.GUID) (uint32, error) {
 	r, _, _ := readACValue.Call(0, uintptr(unsafe.Pointer(id)), uintptr(unsafe.Pointer(group)),
 		uintptr(unsafe.Pointer(setting)), uintptr(unsafe.Pointer(&v)))
 	if r != 0 {
-		return 0, fmt.Errorf("read the power plan: %w", syscall.Errno(r))
+		return 0, fmt.Errorf("cannot read the power plan: %w", syscall.Errno(r))
 	}
 	return v, nil
 }
@@ -288,7 +288,7 @@ func (f *Facts) readPower() {
 	}
 	var id *windows.GUID
 	if r, _, _ := getActiveScheme.Call(0, uintptr(unsafe.Pointer(&id))); r != 0 {
-		why := "read the power plan: " + syscall.Errno(r).Error()
+		why := "cannot read the power plan: " + syscall.Errno(r).Error()
 		f.Plan.Why, f.Sleep.Why = why, why
 		return
 	}
@@ -314,7 +314,7 @@ func hibernates() (bool, error) {
 	const hiberFilePresent = 8 // place in SYSTEM_POWER_CAPABILITIES, which has 76 bytes
 	var capabilities [128]byte
 	if r, _, err := getPwrCapabilities.Call(uintptr(unsafe.Pointer(&capabilities[0]))); byte(r) == 0 {
-		return false, fmt.Errorf("read the hibernate state: %w", err)
+		return false, fmt.Errorf("cannot read the hibernate state: %w", err)
 	}
 	return capabilities[hiberFilePresent] != 0, nil
 }
@@ -340,7 +340,7 @@ var (
 
 func readCPULimit() (float64, error) {
 	var query, counter uintptr
-	failed := func(r uintptr) error { return fmt.Errorf("read the performance limit: error 0x%x", r) }
+	failed := func(r uintptr) error { return fmt.Errorf("cannot read the performance limit: error 0x%x", r) }
 	if r, _, _ := pdhOpen.Call(0, 0, uintptr(unsafe.Pointer(&query))); r != 0 {
 		return 0, failed(r)
 	}
@@ -366,7 +366,7 @@ func readCPULimit() (float64, error) {
 		return 0, failed(max(r, uintptr(v.status)))
 	}
 	if v.number <= 0 {
-		return 0, errors.New("no valid performance limit reported by Windows")
+		return 0, errors.New("no valid performance limit from Windows")
 	}
 	return v.number, nil
 }
@@ -375,7 +375,7 @@ func readCPULimit() (float64, error) {
 func readSoundcard() (stopped []string, err error) {
 	manager, err := windows.OpenSCManager(nil, nil, windows.SC_MANAGER_CONNECT)
 	if err != nil {
-		return nil, fmt.Errorf("read the services: %w", err)
+		return nil, fmt.Errorf("cannot read the services: %w", err)
 	}
 	defer func() { _ = windows.CloseServiceHandle(manager) }()
 	for _, name := range []string{"dvs.manager", "DanteDiscovery"} {
@@ -389,7 +389,7 @@ func readSoundcard() (stopped []string, err error) {
 			return nil, errors.New("not installed")
 		}
 		if err != nil {
-			return nil, fmt.Errorf("read the service %s: %w", name, err)
+			return nil, fmt.Errorf("cannot read the service %s: %w", name, err)
 		}
 		if status.CurrentState != windows.SERVICE_RUNNING {
 			stopped = append(stopped, name)

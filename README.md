@@ -25,13 +25,13 @@ The window needs WebView2, which is part of Windows 11. Without it, the page ope
 
 ### Watch
 
-**Start watch** keeps listening until you click **Stop**, for at most 7 days. Use it for problems that come and go. It lists late packets, devices that went silent, and gaps in the measurement, for example because the PC was asleep. Compare the times with Event Viewer to find the cause.
+**Start watch** keeps listening until you click **Stop**, for at most 7 days. Use it for problems that come and go. It lists late packets, missing status messages, and gaps in the measurement, for example because the PC was asleep. Compare the times with Event Viewer to find the cause.
 
 The report is saved in `C:\ProgramData\dantecheck`, so it survives a restart. dantecheck does not send it anywhere and does not delete old reports.
 
 ### Stress test
 
-**Never run the stress test while on air or recording.** It loads the processor, memory and disk for about 5 minutes, and checks that Dante audio still arrives on time. It covers full load, short bursts, memory, disk and starting programs. In the window, it starts only after you confirm that the PC is off air, and by default it stops at the first late packet.
+**Never run the stress test while on air or recording.** It loads the processor, memory and disk for about 5 minutes, and checks for late packets. Audio may drop out. It covers full load, short bursts, memory, disk and starting programs. In the window, it starts only after you confirm that the PC is off air, and by default it stops at the first late packet to or from the PC.
 
 ### Command line
 
@@ -66,8 +66,8 @@ The download has the version in its name. Rename it to `dantecheck.exe` first.
 | Processor performance limit | something in the PC, such as heat or power, limits the processor | own measurement, see below |
 | Network throttling | Windows limits network traffic while audio plays | [Audinate][throttling] |
 | Dante Virtual Soundcard | its services are not running (problem) | |
-| Dante devices | a device is in another subnet (problem), or more than 10% of its status messages are lost | |
-| Latency | new late packets or latency at the limit (problem); 50% of the limit or earlier late packets (warning) | |
+| Dante devices | a device is in another subnet (problem), or more than 10% of its status messages are missing or late | |
+| Latency | new late packets, a peak latency at or above the latency setting, or no more status messages from this PC (problem); a peak latency of 50% or more, or earlier late packets (warning) | |
 
 **Driver.** A classic NDIS driver handles packets with priority. With NetAdapterCx, a normal Windows thread can do that work, and it has to wait when the processor is busy. On one of our PCs this made packets late, and the classic driver of the same maker solved it.
 

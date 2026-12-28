@@ -18,7 +18,7 @@ type Adapter struct {
 func Adapters() ([]Adapter, error) {
 	all, err := net.Interfaces()
 	if err != nil {
-		return nil, fmt.Errorf("list the network adapters: %w", err)
+		return nil, fmt.Errorf("cannot list the network adapters: %w", err)
 	}
 	var usable []Adapter
 	for _, ifi := range all {
@@ -33,7 +33,7 @@ func Adapters() ([]Adapter, error) {
 func FindAdapter(name string) (Adapter, error) {
 	ifi, err := net.InterfaceByName(name)
 	if err != nil {
-		return Adapter{}, fmt.Errorf("find the network adapter: %w", err)
+		return Adapter{}, fmt.Errorf("cannot find the network adapter: %w", err)
 	}
 	return newAdapter(*ifi)
 }
@@ -45,7 +45,7 @@ func newAdapter(ifi net.Interface) (Adapter, error) {
 	}
 	addrs, err := ifi.Addrs()
 	if err != nil {
-		return Adapter{}, fmt.Errorf("read the addresses of %q: %w", ifi.Name, err)
+		return Adapter{}, fmt.Errorf("cannot read the addresses of %q: %w", ifi.Name, err)
 	}
 	var found netip.Prefix
 	for _, a := range addrs {

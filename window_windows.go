@@ -136,7 +136,7 @@ func showInBrowser(url string) error {
 	if err := windows.ShellExecute(0, windows.StringToUTF16Ptr("open"), windows.StringToUTF16Ptr(url), nil, nil, windows.SW_SHOWNORMAL); err != nil {
 		return err
 	}
-	alert("WebView2 is not available, so dantecheck opens in the browser:\n" + url + "\n\nClick OK to stop.")
+	alert("WebView2 is not available. dantecheck opens in the browser:\n" + url + "\n\nClick OK to close dantecheck.")
 	return nil
 }
 
