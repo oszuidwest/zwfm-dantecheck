@@ -69,14 +69,16 @@ try {
     $run = Get-Control 'Run check'
     if (-not $run) { throw 'Cancel started the stress test' }
 
-    # Back from maximized, the button must be in its old place.
-    $place = $run.Current.BoundingRectangle
+    # Back from maximized, the button must be in its old place in the window. The label never moves there.
+    $label = Wait-Control 'Network adapter'
+    $offset = { $run.Current.BoundingRectangle.Left - $label.Current.BoundingRectangle.Left }
+    $before = & $offset
     [void][Win32.User]::ShowWindow($app.MainWindowHandle, 3) # SW_MAXIMIZE
-    Wait-For 'move of the button' { $run.Current.BoundingRectangle -ne $place } | Out-Null
+    Wait-For 'move of the button' { (& $offset) -ne $before } | Out-Null
     Start-Sleep 1 # Windows animates this
     Save-Screen 'maximized'
     [void][Win32.User]::ShowWindow($app.MainWindowHandle, 9) # SW_RESTORE
-    Wait-For 'button in its old place' { $run.Current.BoundingRectangle -eq $place } | Out-Null
+    Wait-For 'button in its old place' { (& $offset) -eq $before } | Out-Null
     Start-Sleep 1
     Save-Screen 'restored'
 

@@ -100,11 +100,12 @@ func (w *window) arrange(size win.SIZE) {
 			win.SIZE{Cx: int32(right - left), Cy: int32(bottom - top)}, co.SWP_NOZORDER|co.SWP_NOACTIVATE|co.SWP_NOCOPYBITS)
 	}
 	left, right := x(16), width-x(16)
-	buttons := right - x(3*110+2*8)
+	buttonWidth, gap := x(110), x(8)
+	buttons := right - 3*buttonWidth - 2*gap
 	place(w.adapters, x(120), y(15), buttons-x(12), y(41))
 	for i, button := range []*ui.Button{w.run, w.watch, w.stress} {
-		start := buttons + x(118)*i
-		place(button, start, y(14), start+x(110), y(40))
+		start := buttons + (buttonWidth+gap)*i
+		place(button, start, y(14), start+buttonWidth, y(40))
 	}
 	detail := height - y(136+8+24) // the status bar is below it
 	place(w.banner, left, y(52), right, y(144))

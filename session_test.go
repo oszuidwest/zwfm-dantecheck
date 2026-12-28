@@ -121,7 +121,7 @@ func TestSessionWatches(t *testing.T) {
 		t.Fatalf("%q, %v", files, err)
 	}
 	if want := "Report: " + files[0]; running.Banner.Title != "Watch running" || running.Status != want || v.Status != want {
-		t.Errorf("%+v, then %q, want %q", running.Banner, v.Status, want)
+		t.Errorf("title %q, status %q then %q, want %q", running.Banner.Title, running.Status, v.Status, want)
 	}
 	saved, err := os.ReadFile(files[0])
 	if err != nil {
