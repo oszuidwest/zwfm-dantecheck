@@ -66,17 +66,19 @@ try {
     Save-Screen 'question'
     Click 'Cancel'
     Start-Sleep 1 # shorter than a check
-    if (-not (Get-Control 'Run check')) { throw 'Cancel started the stress test' }
+    $run = Get-Control 'Run check'
+    if (-not $run) { throw 'Cancel started the stress test' }
 
-    # Back from maximized, the buttons must be in the same place.
-    $place = { (Wait-Control 'Run check').Current.BoundingRectangle.ToString() }
-    $before = & $place
-    foreach ($state in 3, 9) { # SW_MAXIMIZE, SW_RESTORE
-        [void][Win32.User]::ShowWindow($app.MainWindowHandle, $state)
-        Start-Sleep 1
-        if ($state -eq 3) { Save-Screen 'maximized' }
-    }
-    if ((& $place) -ne $before) { throw "the button moved from $before to $(& $place)" }
+    # Back from maximized, the button must be in its old place.
+    $place = $run.Current.BoundingRectangle
+    [void][Win32.User]::ShowWindow($app.MainWindowHandle, 3) # SW_MAXIMIZE
+    Wait-For 'move of the button' { $run.Current.BoundingRectangle -ne $place } | Out-Null
+    Start-Sleep 1 # Windows animates this
+    Save-Screen 'maximized'
+    [void][Win32.User]::ShowWindow($app.MainWindowHandle, 9) # SW_RESTORE
+    Wait-For 'button in its old place' { $run.Current.BoundingRectangle -eq $place } | Out-Null
+    Start-Sleep 1
+    Save-Screen 'restored'
 
     [void]$app.CloseMainWindow()
     if (-not $app.WaitForExit(10000)) { throw 'dantecheck keeps running after its window closes' }

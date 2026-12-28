@@ -94,9 +94,10 @@ func (w *window) build() {
 // when the window returns to its first size, for example after maximizing.
 func (w *window) arrange(size win.SIZE) {
 	x, y, width, height := ui.DpiX, ui.DpiY, int(size.Cx), int(size.Cy)
-	place := func(control interface{ Hwnd() win.HWND }, left, top, right, bottom int) {
+	// Without the old pixels: a button can already cover the old place of the next one.
+	place := func(control ui.Window, left, top, right, bottom int) {
 		_ = control.Hwnd().SetWindowPos(0, win.POINT{X: int32(left), Y: int32(top)},
-			win.SIZE{Cx: int32(right - left), Cy: int32(bottom - top)}, co.SWP_NOZORDER|co.SWP_NOACTIVATE)
+			win.SIZE{Cx: int32(right - left), Cy: int32(bottom - top)}, co.SWP_NOZORDER|co.SWP_NOACTIVATE|co.SWP_NOCOPYBITS)
 	}
 	left, right := x(16), width-x(16)
 	buttons := right - x(3*110+2*8)
@@ -111,7 +112,6 @@ func (w *window) arrange(size win.SIZE) {
 	place(w.rows, left, y(160), right, detail-y(8))
 	place(w.detail, left, detail, right, detail+y(136))
 	w.rows.LastCol().SetWidthToFill()
-	_ = w.banner.Hwnd().InvalidateRect(nil, true) // the text can wrap in another place
 }
 
 // handle connects the controls to the session.

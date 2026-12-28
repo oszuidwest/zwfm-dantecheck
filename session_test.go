@@ -109,17 +109,19 @@ func TestSessionWatches(t *testing.T) {
 	o.reports = filepath.Join(t.TempDir(), "dantecheck")
 	s := open(t, o)
 	start(t, s, o.forWatch())
-	v := wait(t, s, func(v view) bool { return strings.Contains(text(v), "3 flows. Peak latency up to 42%") }) // this PC and its flows are known
-	contains(t, text(v), "Watch running", "Report: "+o.reports)
+	running := wait(t, s, func(v view) bool { return strings.Contains(v.Banner.Text, "3 flows. Peak latency up to 42%") }) // this PC and its flows are known
 	s.halt()
-	v = s.view(time.Now())
-	contains(t, text(v), " | Events | Measured for", "Report: "+o.reports)
+	v := s.view(time.Now())
+	contains(t, text(v), " | Events | Measured for")
 	if v.Banner.Title == "Stopped" {
 		t.Error("a watch should end with a normal verdict")
 	}
 	files, err := filepath.Glob(filepath.Join(o.reports, "*"))
 	if err != nil || len(files) != 1 {
 		t.Fatalf("%q, %v", files, err)
+	}
+	if want := "Report: " + files[0]; running.Banner.Title != "Watch running" || running.Status != want || v.Status != want {
+		t.Errorf("%+v, then %q, want %q", running.Banner, v.Status, want)
 	}
 	saved, err := os.ReadFile(files[0])
 	if err != nil {
