@@ -258,7 +258,9 @@ func bannerOf(e examination, problem error, now time.Time) banner {
 		return banner{Level: check.Bad, Title: "Error", Text: check.Sentence(strings.TrimSuffix(problem.Error(), ".")) + "."}
 	case e.Adapter == "":
 		return banner{Title: "Choose the network adapter used for Dante", Text: "Then click Run check."}
-	case !e.Done && e.Watch:
+	case e.Done:
+		return verdictOf(e)
+	case e.Watch:
 		b := banner{Title: "Watch running", Text: "Started " + check.Clock(e.Started) + ". Click Stop to end the watch."}
 		if i := slices.IndexFunc(e.Results, func(r check.Result) bool { return r.Flows != nil }); i >= 0 {
 			b.Text += " " + e.Results[i].Found + "."
@@ -267,15 +269,13 @@ func bannerOf(e examination, problem error, now time.Time) banner {
 			}
 		}
 		return b
-	case !e.Done && !e.Listened:
-		length, left := e.Until.Sub(e.Started), max(0, e.Until.Sub(now)).Round(time.Second)
-		return banner{Title: "Listening to the Dante network", Text: check.Duration(left) + " left.",
-			Now: int((length - left) / time.Second), Max: int(length / time.Second)}
-	case !e.Done:
+	case len(e.Planned) > 0:
 		return banner{Title: "Stress test running", Text: fmt.Sprintf("Phase %d of %d. Click Stop to end the test.", min(len(e.Tested)+1, len(e.Planned)), len(e.Planned)),
 			Now: len(e.Tested), Max: len(e.Planned)}
 	}
-	return verdictOf(e)
+	length, left := e.Until.Sub(e.Started), max(0, e.Until.Sub(now)).Round(time.Second)
+	return banner{Title: "Listening to the Dante network", Text: check.Duration(left) + " left.",
+		Now: int((length - left) / time.Second), Max: int(length / time.Second)}
 }
 
 // verdictOf sums up a check that is done.
