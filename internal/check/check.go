@@ -290,7 +290,7 @@ func judgeAdapter(f Facts) []Result {
 				return warnIf(allowed, "Windows cannot turn off this adapter to save power", "Windows can turn off this adapter to save power",
 					"In Device Manager (devmgmt.msc), open the adapter's Power Management tab and clear \"Allow the computer to turn off this device to save power\"."+offAir)
 			}),
-		judge("Packet errors", "Counts discarded packets and errors of this adapter, sent and received.",
+		judge("Packet errors", "Counts packet errors and discarded packets, sent and received.",
 			f.Drops, func(d Drops) (Level, string, string) {
 				found := fmt.Sprintf("%d discarded, %d with errors since the adapter started", d.Discards, d.Errors)
 				switch {
@@ -345,7 +345,7 @@ func judgeDante(f Facts) []Result {
 	devices := judge("Dante devices", "Checks whether status messages from other Dante devices reach this PC. The percentage is for the device with the lowest value.", f.Network, judgeDevices)
 	latency := judge("Latency", "Receivers report how long audio packets take to arrive. Late packets can cause dropouts. Compare with the Latency tab in Dante Controller.", f.Network, judgeLatency)
 	devices.Live, latency.Live = true, true
-	latency.Flows, latency.Symptom = f.Network.Value.Flows, f.Network.Value.Up || f.Network.Value.ListenFailed
+	latency.Flows, latency.Symptom = f.Network.Value.Flows, !silent(f.Network.Value)
 	return []Result{
 		judge("Dante Virtual Soundcard", "Checks whether the services dvs.manager and DanteDiscovery are running. It does not check whether audio is playing.",
 			f.Soundcard, func(stopped []string) (Level, string, string) {
@@ -443,9 +443,12 @@ func explain(advice, missing string) string {
 	return strings.TrimSpace(advice + " " + missing + ".")
 }
 
+// silent is true if Dante on this PC has stopped sending status messages.
+func silent(s dante.Snapshot) bool { return !s.ListenFailed && !s.Heard.IsZero() && !s.Up }
+
 func judgeLatency(s dante.Snapshot) (Level, string, string) {
 	switch {
-	case !s.ListenFailed && !s.Heard.IsZero() && !s.Up:
+	case silent(s):
 		return Bad, s.Missing, "If this continues, restart the service dvs.manager."
 	case len(s.Flows) == 0:
 		return Unknown, s.Missing, ""

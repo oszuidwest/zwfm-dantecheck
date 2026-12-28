@@ -82,7 +82,7 @@ func makeDataDir() (string, error) {
 	}
 	rights := "D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;" + me.User.Sid.String() + ")"
 	if user, err := desktopUser(); err == nil {
-		rights += "(A;OICI;FA;;;" + user.String() + ")"
+		rights += "(A;OICI;FA;;;" + user.User.Sid.String() + ")"
 	}
 	descriptor, err := windows.SecurityDescriptorFromString(rights)
 	if err != nil {
@@ -99,7 +99,7 @@ func makeDataDir() (string, error) {
 }
 
 // desktopUser returns the user of the desktop.
-func desktopUser() (*windows.SID, error) {
+func desktopUser() (*windows.Tokenuser, error) {
 	var pid uint32
 	if _, err := windows.GetWindowThreadProcessId(windows.GetShellWindow(), &pid); err != nil {
 		return nil, err
@@ -114,11 +114,7 @@ func desktopUser() (*windows.SID, error) {
 		return nil, err
 	}
 	defer func() { _ = token.Close() }()
-	user, err := token.GetTokenUser()
-	if err != nil {
-		return nil, err
-	}
-	return user.User.Sid, nil
+	return token.GetTokenUser()
 }
 
 // removeSoon removes the folder. After closing, WebView2 needs some time to stop.

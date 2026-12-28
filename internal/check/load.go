@@ -102,7 +102,7 @@ func (l Load) phase(ctx context.Context, p Phase) (r Result, stopped bool) {
 	switch {
 	case r.Level > Unknown: // a problem counts, whatever else went wrong
 	case ctx.Err() != nil:
-		r.Level, r.Advice = Unknown, "Stopped before the end of this phase."
+		r.Level, r.Advice = Unknown, "This phase was stopped early."
 	case r.Level == Good && p.full && (busyErr != nil || busy < 95):
 		r.Level, r.Advice = Unknown, "This phase does not count: dantecheck could not confirm a full load on every core."
 	}
@@ -120,13 +120,16 @@ func (l Load) phase(ctx context.Context, p Phase) (r Result, stopped bool) {
 	return r, stopped
 }
 
-// quietest returns the load of the quietest core between two readings.
+// quietest returns the load of the quietest core between two readings. A core without a
+// measurement counts as quiet.
 func quietest(before, after []coreTime) float64 {
 	lowest := 100.0
-	for i := range min(len(before), len(after)) {
-		if total := after[i].total() - before[i].total(); total > 0 {
-			lowest = min(lowest, 100-100*float64(after[i].idle-before[i].idle)/float64(total))
+	for i, now := range after[:min(len(before), len(after))] {
+		was, busy := before[i], 0.0
+		if total := now.total() - was.total(); total > 0 {
+			busy = 100 - 100*float64(now.idle-was.idle)/float64(total)
 		}
+		lowest = min(lowest, busy)
 	}
 	return lowest
 }

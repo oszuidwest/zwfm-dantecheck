@@ -24,12 +24,12 @@ const updateList = (old, fresh) => {
   if (same) before.forEach((row, i) => updateRow(row, after[i]));
   else {
     if (was && is) is.parentElement.open = was.parentElement.open;
-    const used = old.querySelector('summary:focus, .help:focus, .help:has(+ :popover-open)');
-    const [focused, reading] = [':focus', ':has(+ :popover-open)'].map((state) => used?.matches(state));
+    const again = (used) => used && (used === was ? is : fresh.querySelector(`.help[aria-label="${used.ariaLabel}"]`));
+    const focused = again(old.querySelector('summary:focus, .help:focus'));
+    const reading = again(old.querySelector('.help:has(+ :popover-open)'));
     old.replaceWith(fresh);
-    const again = used && (used === was ? is : fresh.querySelector(`.help[aria-label="${used.ariaLabel}"]`));
-    if (focused) again?.focus({ preventScroll: true });
-    if (reading && again?.checkVisibility()) again.click();
+    focused?.focus({ preventScroll: true });
+    if (reading?.checkVisibility()) reading.click();
   }
 };
 
