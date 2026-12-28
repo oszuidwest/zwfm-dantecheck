@@ -138,7 +138,7 @@ func (w *Watch) Events() []Event {
 
 // Result sums up the watch.
 func (w *Watch) Result() Result {
-	r := Result{Group: "Watch", Name: "Events", Level: w.worst,
+	r := Result{Name: "Events", Level: w.worst, Symptom: true,
 		About: "What happened while dantecheck kept listening. A cause often shows in the times: compare them with Event Viewer (eventvwr.msc)."}
 	total := w.last.Sub(w.start)
 	r.Found = "Measured for " + Duration(total-w.missed)

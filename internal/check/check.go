@@ -30,15 +30,15 @@ func (l Level) String() string { return [...]string{"OK", "Unknown", "Warning", 
 
 // Result is one row of the report.
 type Result struct {
-	Group  string // empty in the stress test
 	Name   string
 	About  string // explanation behind the question mark; empty in the stress test
 	Level  Level
 	Found  string
 	Advice string
 
-	Live  bool         // can still change while listening
-	Flows []dante.Flow // the flows behind this row
+	Live    bool         // can still change while listening
+	Symptom bool         // shows that audio arrives late; the cause is in another row
+	Flows   []dante.Flow // the flows behind this row
 }
 
 // Worst returns the most serious verdict. Without results that is unknown.
@@ -230,7 +230,7 @@ func warnIf(warn bool, fine, found, advice string) (Level, string, string) {
 }
 
 func judgeAdapter(f Facts) []Result {
-	return group("Network adapter",
+	return []Result{
 		judge("Adapter type", "Dante Virtual Soundcard needs a wired Ethernet connection.",
 			f.Medium, func(m Medium) (Level, string, string) {
 				switch m {
@@ -299,11 +299,11 @@ func judgeAdapter(f Facts) []Result {
 				}
 				return warnIf(d.Discards+d.Errors > 0, found, found, "Run the check again later to see if these counts rise.")
 			}),
-	)
+	}
 }
 
 func judgeWindows(f Facts) []Result {
-	return group("Windows",
+	return []Result{
 		judge("Power plan", "The minimum processor state sets how far Windows can slow down the processor when the PC is plugged in. This is not the Power mode in Settings.",
 			f.Plan, func(p Plan) (Level, string, string) {
 				found := fmt.Sprintf("%s, minimum processor state %d%%", cmp.Or(p.Name, "Unnamed plan"), p.Minimum)
@@ -335,14 +335,15 @@ func judgeWindows(f Facts) []Result {
 			f.Throttle, func(on bool) (Level, string, string) {
 				return warnIf(on, "Off", "On", "Dante Virtual Soundcard offers to manage network throttling. Accept that, then restart the PC.")
 			}),
-	)
+	}
 }
 
 func judgeDante(f Facts) []Result {
 	devices := judge("Dante devices", "Checks whether status messages from other Dante devices reach this PC. The percentage is for the device that does worst.", f.Network, judgeDevices)
 	latency := judge("Latency", "Receivers report how long audio packets take to arrive. Late packets can cause dropouts. Compare with the Latency tab in Dante Controller.", f.Network, judgeLatency)
-	devices.Live, latency.Live, latency.Flows = true, true, f.Network.Value.Flows
-	return group("Dante",
+	devices.Live, latency.Live = true, true
+	latency.Flows, latency.Symptom = f.Network.Value.Flows, !silent(f.Network.Value)
+	return []Result{
 		judge("Dante Virtual Soundcard", "Checks whether the services dvs.manager and DanteDiscovery are running. It does not check whether audio is playing.",
 			f.Soundcard, func(stopped []string) (Level, string, string) {
 				if len(stopped) > 0 {
@@ -351,14 +352,7 @@ func judgeDante(f Facts) []Result {
 				return Good, "Services running", ""
 			}),
 		devices, latency,
-	)
-}
-
-func group(name string, results ...Result) []Result {
-	for i := range results {
-		results[i].Group = name
 	}
-	return results
 }
 
 func judgeDevices(s dante.Snapshot) (Level, string, string) {
@@ -446,9 +440,12 @@ func explain(advice, missing string) string {
 	return strings.TrimSpace(advice + " " + missing + ".")
 }
 
+// silent is true if Dante on this PC has stopped sending status messages.
+func silent(s dante.Snapshot) bool { return !s.ListenFailed && !s.Heard.IsZero() && !s.Up }
+
 func judgeLatency(s dante.Snapshot) (Level, string, string) {
 	switch {
-	case !s.ListenFailed && !s.Heard.IsZero() && !s.Up:
+	case silent(s):
 		return Bad, s.Missing, "Restart the service dvs.manager if needed."
 	case len(s.Flows) == 0:
 		return Unknown, s.Missing, ""

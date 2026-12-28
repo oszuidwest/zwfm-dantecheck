@@ -17,12 +17,20 @@ const updateRow = (old, fresh) => {
 const updateList = (old, fresh) => {
   const before = [...old.querySelectorAll('li[data-name]')];
   const after = [...fresh.querySelectorAll('li[data-name]')];
-  const same = before.length === after.length && before.every((row, i) => row.dataset.name === after[i].dataset.name);
-  after.forEach((row, i) => {
-    if (!same || level(before[i]) !== level(row)) row.classList.add('new');
-  });
+  const [was, is] = [old, fresh].map((list) => list.querySelector('summary'));
+  const same = was?.textContent === is?.textContent && before.length === after.length && before.every((row, i) => row.dataset.name === after[i].dataset.name);
+  const levels = new Map(before.map((row) => [row.dataset.name, level(row)]));
+  for (const row of after) if (levels.get(row.dataset.name) !== level(row)) row.classList.add('new');
   if (same) before.forEach((row, i) => updateRow(row, after[i]));
-  else old.replaceWith(fresh);
+  else {
+    if (was && is) is.parentElement.open = was.parentElement.open;
+    const again = (used) => used && (used === was ? is : fresh.querySelector(`.help[aria-label="${used.ariaLabel}"]`));
+    const focused = old.contains(document.activeElement) && again(document.activeElement);
+    const reading = CSS.supports('selector(:popover-open)') && again(old.querySelector('.help:has(+ :popover-open)'));
+    old.replaceWith(fresh);
+    if (focused) (focused.checkVisibility() ? focused : is).focus();
+    if (reading && reading.checkVisibility()) reading.click();
+  }
 };
 
 const refresh = async () => {
@@ -30,7 +38,7 @@ const refresh = async () => {
     const response = await fetch('/', { signal: AbortSignal.timeout(5000) });
     if (!response.ok) throw new Error(response.status);
     const page = new DOMParser().parseFromString(await response.text(), 'text/html');
-    for (const id of ['controls', 'verdict', 'more']) swap(document.getElementById(id), page.getElementById(id));
+    for (const id of ['controls', 'verdict', 'other', 'more']) swap(document.getElementById(id), page.getElementById(id));
     updateList(document.getElementById('list'), page.getElementById('list'));
     if (page.body.dataset.busy) document.body.dataset.busy = page.body.dataset.busy;
     else delete document.body.dataset.busy;

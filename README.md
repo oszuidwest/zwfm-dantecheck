@@ -8,7 +8,7 @@ dantecheck only reads and listens. It never changes a setting on the PC or on th
 
 1. Download the `.exe` from the [latest release](https://github.com/oszuidwest/zwfm-dantecheck/releases/latest) and double-click it.
 2. If there is an adapter named `Dante`, the check starts by itself. Otherwise, choose the network adapter used for Dante and click **Run check**.
-3. After 15 seconds the list is complete. Click the question mark behind a name to read what it means.
+3. After 15 seconds the list is complete, with what to fix at the top. Click **Show** to see the checks that are OK, or the question mark behind a name to read what it means.
 
 | Verdict | Meaning |
 | --- | --- |

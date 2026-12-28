@@ -135,6 +135,12 @@ func TestJudge(t *testing.T) {
 			f.Network.Value.ListenFailed, f.Network.Value.Up = true, false
 			f.Network.Value.Missing = "Gone"
 		}, "Latency", Unknown, "0 new late"},
+		{"PC without Dante, but late", func(f *Facts) {
+			f.Network.Value = dante.Snapshot{Missing: "Not heard", Flows: []dante.Flow{measured(ms, 0, 1)}}
+		}, "Latency", Bad, "1 new late"},
+		{"listening failed, but late", func(f *Facts) {
+			f.Network.Value = dante.Snapshot{ListenFailed: true, Missing: "Gone", Flows: []dante.Flow{measured(ms, 0, 1)}}
+		}, "Latency", Bad, "1 new late"},
 		{"listening failed, devices", func(f *Facts) { f.Network.Value.ListenFailed, f.Network.Value.Missing = true, "Gone" }, "Dante devices", Unknown, "Gone"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -145,6 +151,9 @@ func TestJudge(t *testing.T) {
 					complete := f.Network.Value.Missing == "" || strings.Contains(r.Found+r.Advice, f.Network.Value.Missing)
 					if r.Level != c.want || !strings.Contains(r.Found, c.text) || !complete {
 						t.Errorf("%s %q, want %s with %q", r.Level, r.Found, c.want, c.text)
+					}
+					if fix := strings.Contains(r.Advice, "dvs.manager"); r.Name == "Latency" && r.Level == Bad && r.Symptom == fix {
+						t.Errorf("symptom %v with %q", r.Symptom, r.Advice)
 					}
 					return
 				}

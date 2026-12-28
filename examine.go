@@ -35,6 +35,7 @@ type examination struct {
 	Adapter  string // empty: not started yet
 	Started  time.Time
 	Until    time.Time // when listening ends
+	Ended    time.Time // zero while it runs
 	Listened bool      // listening is over
 	Results  []check.Result
 	Planned  []check.Phase
@@ -70,7 +71,7 @@ func examine(ctx context.Context, o options, e examination, show func(examinatio
 	for !e.Listened {
 		select {
 		case <-timeUp.Done():
-			e.Listened = true
+			e.Listened, e.Planned = true, o.phases
 		case <-refresh.C:
 		}
 		now := time.Now()
@@ -96,7 +97,7 @@ func examine(ctx context.Context, o options, e examination, show func(examinatio
 	if len(o.phases) > 0 && ctx.Err() == nil {
 		err = stress(ctx, network, o, &e, show)
 	}
-	e.Stopped, e.Done = ctx.Err() != nil, true
+	e.Stopped, e.Done, e.Ended = ctx.Err() != nil, true, time.Now()
 	show(e)
 	return err
 }
@@ -104,7 +105,7 @@ func examine(ctx context.Context, o options, e examination, show func(examinatio
 // begin returns the state of a check that just starts.
 func begin(o options) examination {
 	now := time.Now()
-	e := examination{Adapter: o.adapter.Name, Started: now, Until: now.Add(o.duration), Planned: o.phases, Watch: o.watch}
+	e := examination{Adapter: o.adapter.Name, Started: now, Until: now.Add(o.duration), Watch: o.watch}
 	if o.watch {
 		e.Report = filepath.Join(o.reports, "watch-"+now.Format("20060102-150405")+".txt")
 	}

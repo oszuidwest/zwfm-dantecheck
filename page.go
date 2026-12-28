@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"embed"
 	"errors"
@@ -24,7 +25,7 @@ import (
 //go:embed static page.html
 var assets embed.FS
 
-var pageTemplate = template.Must(template.ParseFS(assets, "page.html"))
+var pageTemplate = template.Must(template.New("page.html").Funcs(template.FuncMap{"clock": check.Clock}).ParseFS(assets, "page.html"))
 
 // page shows the check. It can only be opened on this PC.
 type page struct {
@@ -106,17 +107,17 @@ const watchTime = 7 * 24 * time.Hour
 
 // start begins a check, unless one is running.
 func (p *page) start(name string, o options) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.stop != nil {
+		return nil
+	}
 	all, err := p.adapters()
 	if err != nil {
 		return err
 	}
 	if o.adapter, err = pick(all, name); err != nil {
 		return err
-	}
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	if p.stop != nil {
-		return nil
 	}
 	ctx, stop := context.WithCancel(p.ctx)
 	done := make(chan struct{})
@@ -192,6 +193,7 @@ type meter struct {
 type rowGroup struct {
 	Name string
 	Rows []row
+	Fold bool // only the names show, until someone opens it
 }
 
 type banner struct {
@@ -203,6 +205,7 @@ type pageView struct {
 	examination // with only the last events, newest first: the report has more
 	PC, Version string
 	Adapters    []dante.Adapter
+	Listed      bool // the checked adapter is still one of them
 	Busy        bool
 	Flows       []string // to and from this PC
 	Banner      banner
@@ -215,11 +218,9 @@ func (p *page) view(all []dante.Adapter, now time.Time) pageView {
 	v := pageView{examination: e, PC: pc, Version: Version, Adapters: all, Busy: p.stop != nil, Banner: bannerOf(e, p.problem, now)}
 	v.Events = slices.Clone(e.Events[max(0, len(e.Events)-20):])
 	slices.Reverse(v.Events)
+	v.Listed = slices.ContainsFunc(all, func(a dante.Adapter) bool { return a.Name == e.Adapter })
+	var todo, fine []row
 	for _, r := range e.Results {
-		if len(v.Groups) == 0 || v.Groups[len(v.Groups)-1].Name != r.Group {
-			v.Groups = append(v.Groups, rowGroup{Name: r.Group})
-		}
-		g := &v.Groups[len(v.Groups)-1]
 		shown := rowOf(r)
 		if !e.Listened && r.Live && r.Level == check.Unknown {
 			shown.Class, shown.Says, shown.Advice = "wait", "in progress", ""
@@ -229,11 +230,14 @@ func (p *page) view(all []dante.Adapter, now time.Time) pageView {
 				v.Flows = append(v.Flows, name)
 			}
 		}
-		g.Rows = append(g.Rows, shown)
+		if r.Level == check.Good && r.Name != "Events" {
+			fine = append(fine, shown)
+		} else {
+			todo = append(todo, shown)
+		}
 	}
-	if len(e.Planned) > 0 && e.Listened {
-		v.Groups = append(v.Groups, rowGroup{Name: "Stress test", Rows: stressRows(e)})
-	}
+	slices.SortStableFunc(todo, func(a, b row) int { return cmp.Compare(b.Level, a.Level) })
+	v.Groups = []rowGroup{{Rows: todo}, {Name: "Stress test", Rows: stressRows(e)}, {Name: "Checks OK", Rows: fine, Fold: true}}
 	return v
 }
 
@@ -291,30 +295,40 @@ func bannerOf(e examination, problem string, now time.Time) banner {
 		return banner{Title: "Stress test running", Text: fmt.Sprintf("Phase %d of %d. Click Stop to end the test.", min(len(e.Tested)+1, len(e.Planned)), len(e.Planned)),
 			Now: len(e.Tested), Max: len(e.Planned)}
 	}
-	all := e.all()
-	names := map[check.Level][]string{}
-	for _, r := range all {
-		names[r.Level] = append(names[r.Level], r.Name)
-	}
-	b := banner{Class: "ok", Title: "All checks passed", Text: "No problems found for Dante on this PC."}
-	worst := check.Worst(all)
-	switch worst {
-	case check.Bad:
-		b.Class, b.Title, b.Text = "critical", "Problems found", "Fix first: "+list(names[check.Bad])+"."
-	case check.Warning:
-		b.Class, b.Title, b.Text = "warning", "Warnings found", "Check: "+list(names[check.Warning])+"."
-	case check.Unknown:
-		b.Class, b.Title, b.Text = "", "Some checks could not be completed", "Unknown: "+list(names[check.Unknown])+"."
-	}
-	if e.Stopped && !e.Watch { // a watch always ends this way
-		b.Class, b.Title, b.Text = "", "Stopped", "These are the results so far. "+b.Text
-	}
-	return b
+	return verdictOf(e)
 }
 
-func list(names []string) string {
-	if len(names) < 2 {
-		return strings.Join(names, "")
+// verdictOf sums up a check that is done.
+func verdictOf(e examination) banner {
+	all := e.all()
+	late, names, causes := false, map[check.Level][]string{}, map[check.Level][]string{}
+	for _, r := range all {
+		names[r.Level] = append(names[r.Level], r.Name)
+		if late = late || r.Symptom && r.Level == check.Bad; !r.Symptom {
+			causes[r.Level] = append(causes[r.Level], r.Name)
+		}
 	}
-	return strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1]
+	toFix := slices.Concat(causes[check.Bad], causes[check.Warning])
+	first := "Fix first: " + strings.Join(toFix, ", ") + "."
+	b := banner{Class: "ok", Title: "All checks passed", Text: "No problems found for Dante on this PC."}
+	worst := check.Worst(all)
+	switch {
+	case late && len(toFix) > 0:
+		b.Class, b.Title, b.Text = "critical", "Latency too high", first+" Then test again."
+	case late:
+		b.Class, b.Title, b.Text = "critical", "Latency too high", "No other check shows a cause. A watch lists the times. Compare them with Event Viewer (eventvwr.msc)."
+	case worst == check.Bad:
+		b.Class, b.Title, b.Text = "critical", "Problems found", first
+	case worst == check.Warning:
+		b.Class, b.Title, b.Text = "warning", "Warnings found", "Look at: "+strings.Join(names[check.Warning], ", ")+"."
+	case worst == check.Unknown:
+		b.Class, b.Title, b.Text = "", "Some checks could not be completed", fmt.Sprintf("Unknown: %d. The rest is OK.", len(names[check.Unknown]))
+	}
+	if e.Stopped && !e.Watch { // a watch always ends this way
+		b.Text = "These are the results so far. " + b.Text
+		if worst < check.Warning {
+			b.Class, b.Title = "", "Stopped"
+		}
+	}
+	return b
 }

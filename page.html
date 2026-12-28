@@ -23,10 +23,10 @@
 {{if .Busy}}<span>Network adapter <b>{{.Adapter}}</b></span><button>Stop</button>
 {{else}}<label for="adapter">Network adapter</label>
 <select id="adapter" name="adapter" required>
-{{if not .Adapter}}<option value="">Choose an adapter</option>{{end}}
+{{if not .Listed}}<option value="" selected>Choose an adapter</option>{{end}}
 {{range .Adapters}}<option value="{{.Name}}"{{if eq .Name $.Adapter}} selected{{end}}>{{.Name}} ({{.IP}})</option>
 {{end}}</select>
-<button class="main">{{if .Adapter}}Run again{{else}}Run check{{end}}</button>{{end}}
+<button class="main">Run check</button>{{end}}
 </form>
 </header>
 <main>
@@ -34,12 +34,20 @@
 <section id="verdict" class="conclusion {{.Banner.Class}}" role="status">
 <h1>{{.Banner.Title}}</h1>
 <p>{{.Banner.Text}}</p>
+{{if not .Ended.IsZero}}<p class="when">Results for adapter {{.Adapter}}, {{clock .Started}} to {{clock .Ended}}</p>{{end}}
 {{if .Banner.Max}}<progress value="{{.Banner.Now}}" max="{{.Banner.Max}}"></progress>{{end}}
 </section>
+<section id="other" class="conclusion" role="status">
+<h1>Not checked yet</h1>
+<p>Click Run check to check this adapter.{{if .Results}} The last results are for adapter {{.Adapter}}.{{end}}</p>
+</section>
 <div id="list">
-{{range $g, $group := .Groups}}<section>
-<h2>{{.Name}}</h2>
-<ul>
+{{range $g, $group := .Groups}}{{if .Rows}}<section>
+{{if .Fold}}<details>
+<summary class="ok"><svg class="lamp" aria-hidden="true"><use href="#ok"/></svg><span class="name">{{.Name}}: {{len .Rows}}</span>
+<span class="found">{{range $i, $row := .Rows}}{{if $i}}, {{end}}{{.Name}}{{end}}</span></summary>
+{{else if .Name}}<h2>{{.Name}}</h2>
+{{end}}<ul>
 {{range $i, $row := .Rows}}<li class="{{.Class}}" data-name="{{.Name}}">
 <svg class="lamp" aria-hidden="true"><use href="#{{.Class}}"/></svg>
 <div class="name"><b>{{.Name}}</b><span class="says">: {{.Says}}</span>
@@ -49,13 +57,14 @@
 {{if .Advice}}<p class="advice">{{.Advice}}</p>{{end}}
 {{if .Meters}}<dl>{{range .Meters}}
 <dt>{{.Name}}</dt><dd><svg class="meter {{.Class}}" aria-hidden="true"><rect class="track" width="100%" height="100%"/><rect class="fill" width="{{.Percent}}%" height="100%"/></svg>{{.Text}}</dd>{{end}}</dl>{{end}}
-{{if and (eq $g 0) (eq $i 0)}}{{if $.Events}}<ol>{{range $.Events}}
+{{if eq .Name "Events"}}{{if $.Events}}<ol>{{range $.Events}}
 <li>{{.}}</li>{{end}}</ol>{{end}}
 {{if $.Watch}}<p class="note">{{if $.Unsaved}}The report could not be saved: {{$.Unsaved}}{{else}}Report: {{$.Report}}{{end}}</p>{{end}}{{end}}
 </div></li>
 {{end}}</ul>
-</section>
-{{end}}</div>
+{{if .Fold}}</details>
+{{end}}</section>
+{{end}}{{end}}</div>
 <div id="more">{{if and .Done (not .Busy)}}<section class="more">
 <h2>Does the problem come and go?</h2>
 <p>Watch keeps listening until you stop it, for example overnight, and for at most 7 days. It lists when packets were late and puts almost no load on this PC. The report is saved on this PC.</p>

@@ -97,7 +97,7 @@ func (l Load) phase(ctx context.Context, p Phase) (r Result, stopped bool) {
 	dante.Sleep(ctx, l.Pause)
 
 	s := l.Network.Snapshot()
-	r.Name = p.Name
+	r.Name, r.Symptom = p.Name, true
 	r.Level, r.Found, r.Advice = judgeFlows(s)
 	if busyErr == nil {
 		r.Found += fmt.Sprintf(", quietest core %d%%", int(busy))
