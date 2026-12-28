@@ -8,6 +8,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/oszuidwest/zwfm-dantecheck/internal/dante"
@@ -191,18 +192,32 @@ func TestLoadCountsLateWhileSilent(t *testing.T) {
 	}
 }
 
-// Listening fails during the phase, and works again afterwards.
-func TestLoadCannotListen(t *testing.T) {
-	for late, want := range map[uint32]Level{0: Unknown, 3: Bad} {
-		read, count := fakeNetwork(late), 0
-		l := Load{Read: func() (dante.Snapshot, error) {
-			if count++; count == 2 {
-				return dante.Snapshot{}, errors.New("adapter gone")
-			}
-			return read()
-		}}
-		if r := l.phase(t.Context(), Phase{Length: time.Millisecond}); r.Err == nil || r.Result().Level != want {
-			t.Errorf("%d late packets: %+v", late, r)
+// Something is gone during the phase, and back afterwards.
+func TestLoadInterrupted(t *testing.T) {
+	for _, c := range []struct {
+		name      string
+		interrupt func(*dante.Snapshot) error
+		want      Level // without late packets
+	}{
+		{"nothing", func(*dante.Snapshot) error { return nil }, Good},
+		{"adapter", func(s *dante.Snapshot) error { *s = dante.Snapshot{}; return errors.New("adapter gone") }, Unknown},
+		{"this PC", func(s *dante.Snapshot) error { s.Up = false; return nil }, Unknown},
+		{"receiver", func(s *dante.Snapshot) error { s.Flows[0].Counted = false; return nil }, Unknown},
+	} {
+		for late, want := range map[uint32]Level{0: c.want, 3: Bad} {
+			synctest.Test(t, func(t *testing.T) {
+				read, count := fakeNetwork(late), 0
+				l := Load{Read: func() (dante.Snapshot, error) {
+					s, err := read()
+					if count++; count == 3 {
+						err = c.interrupt(&s)
+					}
+					return s, err
+				}}
+				if r := l.phase(t.Context(), Phase{Length: 5 * readEvery}); r.Result().Level != want {
+					t.Errorf("%s gone, %d late packets: %+v", c.name, late, r)
+				}
+			})
 		}
 	}
 }

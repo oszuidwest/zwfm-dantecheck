@@ -140,6 +140,8 @@ func (l Load) Run(ctx context.Context, phases []Phase) {
 	}
 }
 
+var errSilent = errors.New("no recent Dante status messages heard from this PC")
+
 func (l Load) phase(ctx context.Context, p Phase) PhaseResult {
 	r := PhaseResult{Phase: p}
 	before, err := l.Read()
@@ -168,6 +170,10 @@ func (l Load) phase(ctx context.Context, p Phase) PhaseResult {
 			r.Err = err // late packets can be missed now
 			continue
 		}
+		if !s.Up {
+			r.Err = errSilent
+		}
+		r.MissingCounts = r.MissingCounts || slices.ContainsFunc(s.Flows, func(f dante.Flow) bool { return !f.Counted })
 		late, _ := newLate(known, s.Flows)
 		seen = max(seen, late) // a flow can be gone at the next reading
 		if l.StopLate && seen > 0 {
@@ -197,11 +203,11 @@ func (l Load) phase(ctx context.Context, p Phase) PhaseResult {
 	r.Late = max(seen, late)
 	switch {
 	case !after.Up || !after.Heard.After(before.Heard):
-		r.Err = errors.New("no recent Dante status messages heard from this PC")
+		r.Err = errSilent
 	case len(after.Flows) == 0:
 		r.Err = errors.New("no flows to measure")
 	default:
-		r.MissingCounts = !before.Complete || !after.Complete || matched != len(before.Flows) || matched != len(after.Flows)
+		r.MissingCounts = r.MissingCounts || !before.Complete || !after.Complete || matched != len(before.Flows) || matched != len(after.Flows)
 		r.MissingPeak = slices.ContainsFunc(after.Flows, func(f dante.Flow) bool { return !measured[f.Key] })
 		r.Others, _ = newLate(known, after.Others)
 	}
