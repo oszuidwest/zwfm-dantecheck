@@ -95,10 +95,10 @@ func (n *Network) snapshot(now time.Time) Snapshot {
 				s.FewMessages = append(s.FewMessages, o.Name)
 			}
 		}
-		for _, slot := range slices.Sorted(maps.Keys(d.flows)) {
+		for slot := range d.flows {
 			f := d.snapshotFlow(now, id, label(id), slot)
 			switch {
-			case d.flows[slot].latencyAt.IsZero() && f.Late == 0: // a slot that was never used
+			case d.flows[slot].latencyAt.IsZero() && f.Late+f.NewLate == 0: // a slot that was never used
 			case id == n.id || own != "" && strings.EqualFold(f.Sender, own):
 				s.Flows = append(s.Flows, f)
 			default:
@@ -144,7 +144,7 @@ func (n *Network) missing(s Snapshot, hidden bool) string {
 }
 
 func (d *device) snapshotFlow(now time.Time, id, name string, slot int) Flow {
-	const latencyStale, lateStale = 10 * time.Second, 20 * time.Second // some devices send the counters less often
+	const latencyStale = 10 * time.Second
 	f := d.flows[slot]
 	out := Flow{
 		Key: fmt.Sprintf("%s %d", id, slot), Number: slot + 1, Receiver: name, Sender: UnknownSender,
@@ -155,7 +155,7 @@ func (d *device) snapshotFlow(now time.Time, id, name string, slot int) Flow {
 		out.Latency = f.latency
 	}
 	if d.setup != nil {
-		sender, limit := d.setup.source(slot, d.slots)
+		sender, limit := d.setup.source(slot, len(d.flows))
 		out.Sender, out.Limit = cmp.Or(sender, UnknownSender), limit
 	}
 	return out

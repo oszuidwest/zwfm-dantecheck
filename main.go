@@ -104,7 +104,7 @@ func report(ctx context.Context, out io.Writer, o options) error {
 		if e.Listened && !last.Listened {
 			check.Write(out, e.Results)
 			if len(e.Events) > 0 {
-				check.WriteWatch(out, e.Events, e.Flows)
+				check.WriteWatch(out, e.Events, e.Network)
 			}
 			if len(o.phases) > 0 && ctx.Err() == nil {
 				fmt.Fprint(out, "\nStress test. Press Ctrl+C to stop.\n\n")

@@ -155,11 +155,19 @@ func (f *Facts) Recount(ifi net.Interface) {
 	if err != nil {
 		return // without the adapter, the last counters still stand
 	}
-	if old := f.Drops.Value; f.Drops.Known {
-		before := old.Discards + old.Errors
-		now.New = old.New + max(before, now.Discards+now.Errors) - before // lower after a restart of the adapter
+	if f.Drops.Known {
+		now.New = f.Drops.Value.New + f.Drops.Value.until(now)
 	}
 	f.Drops = From(now, nil)
+}
+
+// until returns the increase from d to now. A lower count means that the counters started again.
+func (d Drops) until(now Drops) uint64 {
+	before, after := d.Discards+d.Errors, now.Discards+now.Errors
+	if after < before {
+		return after
+	}
+	return after - before
 }
 
 // readAddress looks for other adapters in the same subnet, with all their addresses.
@@ -383,10 +391,6 @@ func group(name string, results ...Result) []Result {
 }
 
 func judgeDevices(s dante.Snapshot) (Level, string, string) {
-	if len(s.Devices) == 0 && len(s.FewMessages) == 0 {
-		return Unknown, "No other Dante devices heard",
-			"If other devices are on, check the cable and whether the switch passes multicast."
-	}
 	var outside []string
 	worst := dante.Device{Received: 100}
 	for _, d := range s.Devices {
@@ -404,6 +408,10 @@ func judgeDevices(s dante.Snapshot) (Level, string, string) {
 			"All Dante devices must be in the same subnet. Let every device obtain its IP address automatically."
 	case worst.Received < 90:
 		return Warning, found, "Messages from " + worst.Name + " seem to get lost. Check the cable and the switch."
+	case s.Problem != nil:
+		return Unknown, Sentence(s.Problem.Error()), ""
+	case len(s.Devices) == 0 && len(s.FewMessages) == 0:
+		return Unknown, "No other Dante devices heard", "If other devices are on, check the cable and whether the switch passes multicast."
 	case len(s.FewMessages) > 0:
 		return Unknown, "Too few recent status messages from " + strings.Join(s.FewMessages, ", "), ""
 	}
@@ -428,8 +436,8 @@ func newLate(flows []dante.Flow) (late uint32) {
 	return late
 }
 
-// judgeFlows judges the flows of this PC. If something is missing, problems still count, but
-// the verdict is never good.
+// judgeFlows judges the flows of this PC. If something is missing, the verdict is never good, but
+// problems still count.
 func judgeFlows(s dante.Snapshot) (level Level, found, advice string) {
 	var worst dante.Flow
 	for _, f := range s.Flows {
@@ -446,21 +454,22 @@ func judgeFlows(s dante.Snapshot) (level Level, found, advice string) {
 	default:
 		found = "Latency unknown"
 	}
-	found += ", " + count(int(late), "new late packet", "new late packets")
-	switch level = Timing(late, worst.Used()); {
-	case level == Bad:
-		advice = "Late packets were reported or latency reached the limit. Audio may drop out."
-	case level == Warning:
-		advice = "At most half of the latency setting is left as headroom."
-	case s.Missing != "":
-		level, advice = Unknown, s.Missing+"."
+	found += ", " + count(int(late), "new late packet", "new late packets") + " reported"
+	switch level = Timing(late, worst.Used()); level {
+	case Bad:
+		advice = "Late packets were reported or latency reached the limit. Audio may drop out. "
+	case Warning:
+		advice = "At most half of the latency setting is left as headroom. "
 	}
-	return level, found, advice
+	if s.Missing != "" {
+		level, advice = max(level, Unknown), advice+s.Missing+"."
+	}
+	return level, found, strings.TrimSpace(advice)
 }
 
 func judgeLatency(s dante.Snapshot) (Level, string, string) {
 	switch {
-	case !s.Heard.IsZero() && !s.Up:
+	case s.Problem == nil && !s.Heard.IsZero() && !s.Up:
 		return Bad, s.Missing, "Restart the service dvs.manager if needed."
 	case len(s.Flows) == 0:
 		return Unknown, s.Missing, ""
@@ -468,7 +477,9 @@ func judgeLatency(s dante.Snapshot) (Level, string, string) {
 	level, found, advice := judgeFlows(s)
 	var earlier uint32
 	for _, f := range s.Flows {
-		earlier += f.Late
+		if f.Counted {
+			earlier += f.Late
+		}
 	}
 	if level < Warning && earlier > 0 {
 		level, advice = Warning, "The counters show "+count(int(earlier), "late packet", "late packets")+". Click Start watch, or use --duration 5h, to see if the number rises."

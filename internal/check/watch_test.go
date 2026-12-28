@@ -56,7 +56,7 @@ func TestWatchShowsPattern(t *testing.T) {
 		"28 Dec 23:00:01  PC to Mixer, flow 2: 5 late packets, latency up to 2.0 ms, over 4 s",
 		"29 Dec 03:00:01  PC to Mixer, flow 2: 7 late packets, latency up to 2.0 ms, 4 h after the previous one started")
 	var out strings.Builder
-	WriteWatch(&out, w.Events(), w.Flows())
+	WriteWatch(&out, w.Events(), sending(12))
 	if !strings.Contains(out.String(), "PC to Mixer, flow 2: peak latency 2.0 ms of 6.0 ms at 28 Dec 22:00:00, 12 late packets") {
 		t.Error(out.String())
 	}
@@ -83,7 +83,7 @@ func TestWatchGaps(t *testing.T) {
 		w.Add(watchFrom.Add(time.Hour+time.Duration(i+1)*time.Second), fresh)
 	}
 	expect(t, w, Unknown, "Measured for 1 min 1 s of 1 h 1 min, 1 event",
-		"28 Dec 22:00:01  No measurements: this PC was asleep or too busy, or its clock changed, for 59 min 59 s")
+		"28 Dec 22:00:01  No measurements: this PC was asleep or too busy, or its clock changed, over 59 min 59 s")
 }
 
 func TestWatchSilence(t *testing.T) {
@@ -99,9 +99,9 @@ func TestWatchSilence(t *testing.T) {
 	run(5*time.Minute, gone) // who is silent now is not known
 	run(6*time.Minute, s)    // the mixer did not come back: that counts from here
 	expect(t, w, Warning, "Measured for 4 min of 6 min, 3 events",
-		"28 Dec 22:00:50  Mixer sent no Dante status messages, for 1 min 10 s",
-		"28 Dec 22:03:00  Adapter gone, for 2 min",
-		"28 Dec 22:05:00  Mixer sent no Dante status messages, for 1 min")
+		"28 Dec 22:00:50  Mixer sent no Dante status messages, over 1 min 10 s",
+		"28 Dec 22:03:00  Adapter gone, over 2 min",
+		"28 Dec 22:05:00  Mixer sent no Dante status messages, over 1 min, 4 min 10 s after the previous one started")
 }
 
 func TestWatchSilentPC(t *testing.T) {
@@ -110,7 +110,7 @@ func TestWatchSilentPC(t *testing.T) {
 	s := sending(0)
 	s.Up, s.Missing = false, "No recent messages"
 	run(time.Minute, s)
-	expect(t, w, Warning, "Measured for 1 min, 1 event", "28 Dec 22:00:00  This PC sent no Dante status messages, for 1 min")
+	expect(t, w, Warning, "Measured for 1 min, 1 event", "28 Dec 22:00:00  This PC sent no Dante status messages, over 1 min")
 	w, run = overnight()
 	run(time.Minute, dante.Snapshot{Missing: "No Dante"})
 	expect(t, w, Unknown, "Measured for 1 min, 0 events")

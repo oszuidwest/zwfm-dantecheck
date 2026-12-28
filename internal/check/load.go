@@ -75,34 +75,47 @@ type Load struct {
 	StopLate bool          // stop at the first late packet
 }
 
-// Run puts one kind of load on this PC, and judges how the audio arrived during that time.
-func (l Load) Run(ctx context.Context, p Phase) Result {
+// Run goes through the phases and passes each result to done.
+func (l Load) Run(ctx context.Context, phases []Phase, done func(Result)) {
+	for _, p := range phases {
+		r, stopped := l.phase(ctx, p)
+		done(r)
+		if stopped || ctx.Err() != nil {
+			return
+		}
+	}
+}
+
+// phase puts one kind of load on this PC, and judges how the audio arrived during that time. It
+// reports whether a late packet stops the test.
+func (l Load) phase(ctx context.Context, p Phase) (r Result, stopped bool) {
 	l.Network.Restart()
 	times, busyErr := coreTimes()
 	loading, stop := context.WithTimeout(ctx, p.Length)
 	defer stop()
 	loaded := make(chan error, 1)
 	go func() { loaded <- l.burden(loading, p) }()
-	for sleep(loading, readEvery) {
-		if level, _, _ := judgeFlows(l.Network.Snapshot()); level == Bad && l.StopLate {
+	for l.StopLate && dante.Sleep(loading, readEvery) {
+		if newLate(l.Network.Snapshot().Flows) > 0 {
 			stop() // that is proof enough
 		}
 	}
+	<-loading.Done()
 	loadErr := <-loaded
 	busy, busyErr := quietest(times, busyErr)
-	sleep(ctx, l.Pause)
+	dante.Sleep(ctx, l.Pause)
 
 	s := l.Network.Snapshot()
-	r := Result{Name: p.Name}
+	r.Name = p.Name
 	r.Level, r.Found, r.Advice = judgeFlows(s)
 	if busyErr == nil {
 		r.Found += fmt.Sprintf(", quietest core %d%%", int(busy))
 	}
+	if stopped = l.StopLate && newLate(s.Flows) > 0; stopped {
+		r.Advice += " The test stopped here."
+	}
 	switch others := newLate(s.Others); {
 	case r.Level == Bad:
-		if l.StopLate {
-			r.Advice += " The test stopped here."
-		}
 	case others > 0:
 		r.Level, r.Advice = Warning, "At the same time, receivers reported "+count(int(others), "new late packet", "new late packets")+" on flows not known to be from or to this PC."
 	case r.Level == Warning:
@@ -113,7 +126,7 @@ func (l Load) Run(ctx context.Context, p Phase) Result {
 	case r.Level == Good && p.full && (busyErr != nil || busy < 95):
 		r.Level, r.Advice = Unknown, "Could not confirm a full load on every core, so this phase proves nothing."
 	}
-	return r
+	return r, stopped
 }
 
 // quietest returns the load of the quietest core since the previous reading.
@@ -186,13 +199,13 @@ func (l Load) work(ctx context.Context, p Phase, nr, cores int, begin time.Time)
 		since := time.Since(begin)
 		switch {
 		case p.kind == ramp && float64(nr) >= rampLevel(since, p.Length)*float64(cores):
-			sleep(ctx, 5*time.Millisecond)
+			dante.Sleep(ctx, 5*time.Millisecond)
 		case block != nil: // the disk gets no rest: the bursts are for the processor
 			if err := writeAndRead(ctx, filepath.Join(l.Dir, fmt.Sprintf("dantecheck-%d.tmp", nr)), block); err != nil {
 				return err
 			}
 		case p.off > 0 && since%(p.on+p.off) >= p.on:
-			sleep(ctx, p.on+p.off-since%(p.on+p.off))
+			dante.Sleep(ctx, p.on+p.off-since%(p.on+p.off))
 		case p.kind == memory:
 			copy(to, from)
 		case p.kind == programs:
@@ -242,14 +255,4 @@ func writeAndRead(ctx context.Context, name string, block []byte) (err error) {
 	}
 	_, err = io.Copy(io.Discard, f)
 	return err
-}
-
-// sleep waits, and reports whether the time passed before ctx stopped.
-func sleep(ctx context.Context, d time.Duration) bool {
-	select {
-	case <-ctx.Done():
-		return false
-	case <-time.After(d):
-		return true
-	}
 }

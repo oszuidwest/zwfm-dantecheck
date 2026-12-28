@@ -123,12 +123,12 @@ func TestPageWatches(t *testing.T) {
 	get("/start", url.Values{"adapter": {o.adapter.Name}, "watch": {"yes"}})
 	var text string
 	for range 100 { // until this PC and its flows are known
-		if _, text = get("/", nil); strings.Contains(text, "3 flows. Up to") {
+		if _, text = get("/", nil); strings.Contains(text, "3 flows. Up to 42%") {
 			break
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
-	contains(t, text, "Watching the Dante network", "Up to 42% of the latency setting (1.7 ms), 0 new late packets.", `data-busy="2000"`, "Report: "+o.reports)
+	contains(t, text, "Watching the Dante network", `data-busy="2000"`, "Report: "+o.reports)
 	_, text = get("/stop", url.Values{})
 	contains(t, text, "<h2>Watch</h2>", "Measured for", "Start watch")
 	if strings.Contains(text, "<h1>Stopped</h1>") {

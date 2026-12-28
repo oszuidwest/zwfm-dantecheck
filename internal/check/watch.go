@@ -28,15 +28,13 @@ type Event struct {
 
 func (e Event) String() string {
 	text := Clock(e.Time) + "  " + e.Text
-	lasted := e.End.Sub(e.Time)
-	if e.Late == 0 {
-		return text + ", for " + Duration(lasted)
+	if e.Late > 0 {
+		text += ": " + count(int(e.Late), "late packet", "late packets")
 	}
-	text += ": " + count(int(e.Late), "late packet", "late packets")
 	if e.Peak > 0 {
 		text += ", latency up to " + Milliseconds(e.Peak)
 	}
-	if lasted >= time.Second {
+	if lasted := e.End.Sub(e.Time); lasted >= time.Second {
 		text += ", over " + Duration(lasted)
 	}
 	if e.Previous > 0 {
@@ -138,13 +136,6 @@ func (w *Watch) Events() []Event {
 	return slices.SortedStableFunc(slices.Values(w.events), func(a, b Event) int { return a.Time.Compare(b.Time) })
 }
 
-// Flows returns all flows, those of this PC and those of others.
-func (w *Watch) Flows() []dante.Flow {
-	all := slices.Concat(w.now.Flows, w.now.Others)
-	slices.SortFunc(all, func(a, b dante.Flow) int { return strings.Compare(a.Name(), b.Name()) })
-	return all
-}
-
 // Result sums up the watch.
 func (w *Watch) Result() Result {
 	r := Result{Group: "Watch", Name: "Events", Level: w.worst,
@@ -165,7 +156,9 @@ func (w *Watch) Result() Result {
 }
 
 // WriteWatch prints the events and the flows.
-func WriteWatch(out io.Writer, events []Event, flows []dante.Flow) {
+func WriteWatch(out io.Writer, events []Event, s dante.Snapshot) {
+	flows := slices.Concat(s.Flows, s.Others)
+	slices.SortFunc(flows, func(a, b dante.Flow) int { return strings.Compare(a.Name(), b.Name()) })
 	fmt.Fprintln(out, "\nEvents:")
 	for _, e := range events {
 		fmt.Fprintln(out, "  "+e.String())

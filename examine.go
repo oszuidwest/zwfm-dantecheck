@@ -45,7 +45,7 @@ type examination struct {
 
 	Watch   bool
 	Events  []check.Event // oldest first
-	Flows   []dante.Flow
+	Network dante.Snapshot
 	Report  string // file with the report
 	Unsaved string // why the report is not saved
 }
@@ -84,8 +84,8 @@ func examine(ctx context.Context, o options, e examination, show func(examinatio
 		if due {
 			facts.Recount(o.adapter.Interface)
 		}
-		facts.Network = check.From(s, s.Problem)
-		e.Results, e.Events, e.Flows = check.Judge(facts), log.Events(), log.Flows()
+		facts.Network = check.From(s, nil)
+		e.Results, e.Events, e.Network = check.Judge(facts), log.Events(), s
 		if o.watch || len(e.Events) > 0 { // the verdict counts what happened, also if it is over
 			e.Results = slices.Insert(e.Results, 0, log.Result())
 		}
@@ -133,7 +133,7 @@ func save(e examination) error {
 	pc, _ := os.Hostname()
 	fmt.Fprintf(&b, "dantecheck %s on %s, adapter %s\nStarted %s, last update %s\n\n", Version, pc, e.Adapter, check.Clock(e.Started), check.Clock(time.Now()))
 	check.Write(&b, e.Results)
-	check.WriteWatch(&b, e.Events, e.Flows)
+	check.WriteWatch(&b, e.Events, e.Network)
 	_ = root.Remove(name + ".new") // from an earlier attempt
 	f, err := root.OpenFile(name+".new", os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
 	if err != nil {
@@ -155,14 +155,9 @@ func stress(ctx context.Context, network *dante.Network, o options, e *examinati
 		return err
 	}
 	defer func() { err = errors.Join(err, os.RemoveAll(dir)) }()
-	load := check.Load{Network: network, Dir: dir, Pause: o.pause, StopLate: o.stopLate}
-	for _, phase := range o.phases {
-		r := load.Run(ctx, phase)
+	check.Load{Network: network, Dir: dir, Pause: o.pause, StopLate: o.stopLate}.Run(ctx, o.phases, func(r check.Result) {
 		e.Tested = append(e.Tested, r)
 		show(*e)
-		if ctx.Err() != nil || o.stopLate && r.Level == check.Bad {
-			break
-		}
-	}
+	})
 	return nil
 }

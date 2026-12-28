@@ -62,10 +62,10 @@ var savings = []struct{ value, name string }{
 // Collect reads the facts of this PC. It opens everything for reading only.
 func Collect(a dante.Adapter) Facts {
 	f := Facts{
-		Plan: From(readPlan()), CPULimit: From(readCPULimit()), Soundcard: From(readSoundcard()),
-		Sleep: From(readSleep()), FastBoot: From(readFastBoot()), Throttle: From(readThrottle(registry.LOCAL_MACHINE, mediaPath)),
-		Drops: From(readDrops(a.Interface)), Address: From(readAddress(a)),
+		CPULimit: From(readCPULimit()), Soundcard: From(readSoundcard()), FastBoot: From(readFastBoot()),
+		Throttle: From(readThrottle(registry.LOCAL_MACHINE, mediaPath)), Drops: From(readDrops(a.Interface)), Address: From(readAddress(a)),
 	}
+	f.readPower()
 	row, key, err := openAdapter(a.Interface)
 	if err != nil {
 		why := err.Error()
@@ -285,14 +285,6 @@ var (
 // scheme is the active power plan. Call close after use.
 type scheme struct{ id *windows.GUID }
 
-func activeScheme() (scheme, error) {
-	var s scheme
-	if r, _, _ := getActiveScheme.Call(0, uintptr(unsafe.Pointer(&s.id))); r != 0 {
-		return s, fmt.Errorf("read the power plan: %w", syscall.Errno(r))
-	}
-	return s, nil
-}
-
 func (s scheme) close() { _, _ = windows.LocalFree(windows.Handle(unsafe.Pointer(s.id))) }
 
 // value reads a setting for when the PC is plugged in.
@@ -306,46 +298,28 @@ func (s scheme) value(group, setting *windows.GUID) (uint32, error) {
 	return v, nil
 }
 
-func readPlan() (Plan, error) {
-	s, err := activeScheme()
-	if err != nil {
-		return Plan{}, err
+// readPower reads the power plan and the sleep timers that belong to it.
+func (f *Facts) readPower() {
+	var s scheme
+	if r, _, _ := getActiveScheme.Call(0, uintptr(unsafe.Pointer(&s.id))); r != 0 {
+		why := "read the power plan: " + syscall.Errno(r).Error()
+		f.Plan.Why, f.Sleep.Why = why, why
+		return
 	}
 	defer s.close()
-	var p Plan
-	if p.Minimum, err = s.value(&processorGroup, &processorMin); err != nil {
-		return Plan{}, err
-	}
+	minimum, err := s.value(&processorGroup, &processorMin)
 	name := make([]uint16, 256)
 	size := uint32(2 * len(name))
-	if r, _, _ := readName.Call(0, uintptr(unsafe.Pointer(s.id)), 0, 0, uintptr(unsafe.Pointer(&name[0])), uintptr(unsafe.Pointer(&size))); r == 0 {
-		p.Name = windows.UTF16ToString(name)
-	}
-	return p, nil
-}
+	_, _, _ = readName.Call(0, uintptr(unsafe.Pointer(s.id)), 0, 0, uintptr(unsafe.Pointer(&name[0])), uintptr(unsafe.Pointer(&size))) // can stay empty
+	f.Plan = From(Plan{windows.UTF16ToString(name), minimum}, err)
 
-func readSleep() (Sleep, error) {
-	s, err := activeScheme()
-	if err != nil {
-		return Sleep{}, err
-	}
-	defer s.close()
 	standby, err := s.value(&sleepGroup, &standbyAfter)
-	if err != nil {
-		return Sleep{}, err
-	}
-	hibernate, err := s.value(&sleepGroup, &hibernateAfter)
-	if err != nil {
-		return Sleep{}, err
-	}
-	can, err := hibernates()
-	if err != nil {
-		return Sleep{}, err
-	}
+	hibernate, errValue := s.value(&sleepGroup, &hibernateAfter)
+	can, errCan := hibernates()
 	if !can {
 		hibernate = 0 // then this setting does nothing
 	}
-	return Sleep{time.Duration(standby) * time.Second, time.Duration(hibernate) * time.Second}, nil
+	f.Sleep = From(Sleep{time.Duration(standby) * time.Second, time.Duration(hibernate) * time.Second}, cmp.Or(err, errValue, errCan))
 }
 
 var getPwrCapabilities = powrprof.NewProc("GetPwrCapabilities")

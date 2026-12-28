@@ -76,6 +76,7 @@ func TestMissing(t *testing.T) {
 		{"Dante", func(n *Network) { delete(n.devices, pcID) }, "No Dante status messages", 1},
 		{"messages from this PC", func(n *Network) { n.devices[pcID].heard = start.Add(-Gone) }, "No recent Dante", 2},
 		{"this PC, for a while", func(n *Network) { n.devices[pcID].interrupted = true }, "for a while", 2},
+		{"messages from the receiver", func(n *Network) { n.devices[mixerID].heard = start.Add(-Gone) }, "count of late packets for pc to MIXER", 2},
 		{"receiver, for a while", func(n *Network) { n.devices[mixerID].interrupted = true }, "count of late packets for pc to MIXER", 2},
 		{"nothing, but the counter is rare", func(n *Network) { n.devices[mixerID].flows[0].lateAt = start.Add(-19 * time.Second) }, "", 2},
 		{"counter", func(n *Network) { n.devices[mixerID].flows[0].lateAt = start.Add(-20 * time.Second) }, "count of late packets for pc to MIXER", 2},
@@ -116,8 +117,18 @@ func TestRestart(t *testing.T) {
 		t.Errorf("a new measurement: %+v", s)
 	}
 	n.hear(now.Add(time.Second), pcID, 3, time.Millisecond, 104)
-	if s := n.snapshot(now); s.Flows[0].Peak != time.Millisecond || s.Flows[0].NewLate != 1 {
+	n.hear(now.Add(2*time.Second), pcID, 4, 0, 0) // the receiver restarted too
+	if s := n.snapshot(now); s.Flows[0].Peak != time.Millisecond || s.Flows[0].NewLate != 1 || n.devices[pcID].interrupted {
 		t.Errorf("after the restart: %+v", s)
+	}
+	n.devices[pcID].flows[0].lateAt = start // no count for a while, and then it comes back
+	if n.hear(now.Add(lateStale-Gone), pcID, 5, 0, 0); !n.devices[pcID].interrupted {
+		t.Error("the missing count is forgotten")
+	}
+	n.fail(errors.New("adapter gone"))
+	n.Restart()
+	if n.problem = nil; !n.devices[pcID].interrupted {
+		t.Error("the new measurement started without listening")
 	}
 }
 

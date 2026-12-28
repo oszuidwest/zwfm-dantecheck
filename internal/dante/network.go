@@ -21,7 +21,8 @@ const (
 	readEvery   = 10 * time.Second // per device
 	retryAfter  = 5 * time.Second
 	checkEvery  = 5 * time.Second
-	maxSilence  = time.Minute // then join the group again: a switch may have stopped sending
+	lateStale   = 20 * time.Second // some devices send the count of late packets less often
+	maxSilence  = time.Minute      // then join the group again: a switch may have stopped sending
 	maxDatagram = 65535
 	maxDevices  = 200 // strange messages must not fill the memory
 )
@@ -54,13 +55,12 @@ type Network struct {
 type device struct {
 	addr             netip.Addr
 	heard            time.Time
-	interrupted      bool // silent for too long since the last Restart
+	interrupted      bool // something was gone for too long since the last Restart
 	sequence         sequence
 	received, missed int
-	slots            int
-	flows            map[int]*flow // by slot
-	setup            *setup        // nil until it is read
-	asked            time.Time     // start of the last read
+	flows            []flow    // by slot
+	setup            *setup    // nil until it is read
+	asked            time.Time // start of the last read
 }
 
 type flow struct {
@@ -84,19 +84,14 @@ func (n *Network) Run(ctx context.Context) {
 	var wg sync.WaitGroup
 	wg.Go(func() { n.discover(ctx) })
 	wg.Go(func() {
-		for sleep(ctx, time.Second) {
+		for Sleep(ctx, time.Second) {
 			n.readDevices(ctx)
 		}
 	})
 	for ctx.Err() == nil {
 		if err := n.listen(ctx); err != nil && ctx.Err() == nil {
-			n.set(func() {
-				n.problem = err
-				for _, d := range n.devices {
-					d.interrupted = true
-				}
-			})
-			sleep(ctx, retryAfter)
+			n.fail(err)
+			Sleep(ctx, retryAfter)
 		}
 	}
 	wg.Wait()
@@ -106,10 +101,19 @@ func (n *Network) Run(ctx context.Context) {
 func (n *Network) Restart() {
 	n.set(func() {
 		for _, d := range n.devices {
-			d.interrupted = false
-			for _, f := range d.flows {
-				f.peak, f.newLate = 0, 0
+			d.interrupted = n.problem != nil
+			for i := range d.flows {
+				d.flows[i].peak, d.flows[i].newLate = 0, 0
 			}
+		}
+	})
+}
+
+func (n *Network) fail(err error) {
+	n.set(func() {
+		n.problem = err
+		for _, d := range n.devices {
+			d.interrupted = true
 		}
 	})
 }
@@ -190,7 +194,7 @@ func (n *Network) receive(now time.Time, from netip.Addr, h *heartbeat) {
 		if len(n.devices) >= maxDevices && h.id != n.id {
 			return
 		}
-		d = &device{heard: now, flows: map[int]*flow{}}
+		d = &device{heard: now}
 		n.devices[h.id] = d
 	}
 	missed, fresh := d.sequence.next(h.sequence, now)
@@ -201,18 +205,19 @@ func (n *Network) receive(now time.Time, from netip.Addr, h *heartbeat) {
 	d.addr, d.heard = from, now
 	d.received++
 	d.missed += missed
-	if h.slots > 0 {
-		d.slots = h.slots
+	if more := h.slots - len(d.flows); more > 0 {
+		d.flows = append(d.flows, make([]flow, more)...)
 	}
 	for slot, latency := range h.latency {
-		f := d.flow(slot)
+		f := &d.flows[slot]
 		f.latency, f.latencyAt = latency, now
 		if latency > f.peak {
 			f.peak, f.peakAt = latency, now
 		}
 	}
 	for slot, late := range h.late {
-		f := d.flow(slot)
+		f := &d.flows[slot]
+		d.interrupted = d.interrupted || !f.lateAt.IsZero() && now.Sub(f.lateAt) >= lateStale
 		switch {
 		case f.lateAt.IsZero(): // the first count is where we start
 		case late < f.late: // the receiver restarted and counts from zero
@@ -222,15 +227,6 @@ func (n *Network) receive(now time.Time, from netip.Addr, h *heartbeat) {
 		}
 		f.late, f.lateAt = late, now
 	}
-}
-
-func (d *device) flow(slot int) *flow {
-	f := d.flows[slot]
-	if f == nil {
-		f = &flow{}
-		d.flows[slot] = f
-	}
-	return f
 }
 
 // readDevices reads the setup of every device that is due, all at the same time.
@@ -259,8 +255,8 @@ func (n *Network) readDevices(ctx context.Context) {
 	wg.Wait()
 }
 
-// sleep waits, and reports whether the time passed before ctx stopped.
-func sleep(ctx context.Context, d time.Duration) bool {
+// Sleep waits, and reports whether the time passed before ctx stopped.
+func Sleep(ctx context.Context, d time.Duration) bool {
 	select {
 	case <-ctx.Done():
 		return false
