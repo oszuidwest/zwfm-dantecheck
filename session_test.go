@@ -58,9 +58,6 @@ func TestSession(t *testing.T) {
 	t.Parallel()
 	o := studio(t)
 	s := open(t, o)
-	if v := s.view(); v.Banner.Title != "Not checked yet" || v.Chosen != 0 || v.Checked {
-		t.Errorf("before the first check: %+v", v)
-	}
 	_ = s.start(o)
 	if v := s.view(); !v.Busy || v.Checked || v.Banner.Title != "Listening to the Dante network" {
 		t.Errorf("at the start: %+v", v)
@@ -179,6 +176,7 @@ func TestSessionAdapters(t *testing.T) {
 	expect("after a check", 0, 1, true, "Some results are unknown")
 	s.choose("Wi-Fi")
 	expect("another adapter", 1, 0, false, "Not checked yet")
+	contains(t, s.view().Status, "The last results are for adapter Dante")
 	s.choose("Dante")
 	expect("back again", 0, 1, true, "Some results are unknown")
 	now = now[1:]

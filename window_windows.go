@@ -76,11 +76,11 @@ func (w *window) build() {
 	w.run = ui.NewButton(w.main, ui.OptsButton().Layout(ui.LAY_MOVE_HOLD).Position(ui.Dpi(278, 14)).Width(ui.DpiX(110)).Text("&Run check"))
 	w.watch = ui.NewButton(w.main, ui.OptsButton().Layout(ui.LAY_MOVE_HOLD).Position(ui.Dpi(396, 14)).Width(ui.DpiX(110)).Text("&Watch..."))
 	w.stress = ui.NewButton(w.main, ui.OptsButton().Layout(ui.LAY_MOVE_HOLD).Position(ui.Dpi(514, 14)).Width(ui.DpiX(110)).Text("&Stress test..."))
-	w.title = ui.NewStatic(w.main, ui.OptsStatic().Layout(ui.LAY_RESIZE_HOLD).Position(ui.Dpi(32, 58)).Size(ui.Dpi(576, 36)).CtrlStyle(co.SS_NOPREFIX))
-	w.text = ui.NewStatic(w.main, ui.OptsStatic().Layout(ui.LAY_RESIZE_HOLD).Position(ui.Dpi(32, 96)).Size(ui.Dpi(576, 44)).CtrlStyle(co.SS_NOPREFIX))
-	w.band = ui.NewStatic(w.main, ui.OptsStatic().Layout(ui.LAY_RESIZE_HOLD).Position(ui.Dpi(16, 52)).Size(ui.Dpi(608, 92)).
+	w.title = ui.NewStatic(w.main, ui.OptsStatic().Layout(ui.LAY_RESIZE_HOLD).Position(ui.Dpi(32, 54)).Size(ui.Dpi(576, 36)).CtrlStyle(co.SS_NOPREFIX))
+	w.text = ui.NewStatic(w.main, ui.OptsStatic().Layout(ui.LAY_RESIZE_HOLD).Position(ui.Dpi(32, 90)).Size(ui.Dpi(576, 57)).CtrlStyle(co.SS_NOPREFIX))
+	w.band = ui.NewStatic(w.main, ui.OptsStatic().Layout(ui.LAY_RESIZE_HOLD).Position(ui.Dpi(16, 52)).Size(ui.Dpi(608, 96)).
 		WndStyle(co.WS_CHILD|co.WS_VISIBLE|co.WS_CLIPSIBLINGS)) // behind the text
-	w.progress = ui.NewProgressBar(w.main, ui.OptsProgressBar().Layout(ui.LAY_RESIZE_HOLD).Position(ui.Dpi(16, 148)).Size(ui.Dpi(608, 6)))
+	w.progress = ui.NewProgressBar(w.main, ui.OptsProgressBar().Layout(ui.LAY_RESIZE_HOLD).Position(ui.Dpi(16, 151)).Size(ui.Dpi(608, 6)))
 	w.rows = ui.NewListView(w.main, ui.OptsListView().Layout(ui.LAY_RESIZE_RESIZE).Position(ui.Dpi(16, 160)).Size(ui.Dpi(608, 104)).
 		CtrlStyle(co.LVS_REPORT|co.LVS_NOSORTHEADER|co.LVS_SINGLESEL|co.LVS_SHOWSELALWAYS).
 		CtrlExStyle(co.LVS_EX_FULLROWSELECT|co.LVS_EX_DOUBLEBUFFER).
