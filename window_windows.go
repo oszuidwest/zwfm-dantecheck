@@ -7,7 +7,6 @@ import (
 	"slices"
 	"strings"
 	"time"
-	"unsafe"
 
 	"github.com/rodrigocfd/windigo/co"
 	"github.com/rodrigocfd/windigo/ui"
@@ -21,9 +20,6 @@ import (
 // The icon and the manifest in the folder winres are in rsrc_windows_amd64.syso. After a change,
 // run: go run github.com/tc-hib/go-winres@v0.3.3 make --arch amd64
 
-// The function in windigo counts bytes instead of characters, which goes wrong with accents.
-var drawText = windows.NewLazySystemDLL("user32.dll").NewProc("DrawTextW")
-
 // window shows a session with the controls of Windows itself.
 type window struct {
 	session *session
@@ -34,12 +30,12 @@ type window struct {
 	main               *ui.Main
 	adapters           *ui.ComboBox
 	run, watch, stress *ui.Button
-	banner             *ui.Static
+	title, text, band  *ui.Static // the banner
+	paint              win.HBRUSH // behind it
 	progress           *ui.ProgressBar
 	rows               *ui.ListView
 	detail             *ui.Edit
 	status             *ui.StatusBar
-	large, normal      win.HFONT // for the banner
 }
 
 // showWindow shows the window until someone closes it.
@@ -77,7 +73,9 @@ func (w *window) build() {
 	w.run = ui.NewButton(w.main, ui.OptsButton().Text("&Run check"))
 	w.watch = ui.NewButton(w.main, ui.OptsButton().Text("&Watch..."))
 	w.stress = ui.NewButton(w.main, ui.OptsButton().Text("&Stress test..."))
-	w.banner = ui.NewStatic(w.main, ui.OptsStatic().CtrlStyle(co.SS_OWNERDRAW))
+	w.title = ui.NewStatic(w.main, ui.OptsStatic().CtrlStyle(co.SS_NOPREFIX))
+	w.text = ui.NewStatic(w.main, ui.OptsStatic().CtrlStyle(co.SS_NOPREFIX))
+	w.band = ui.NewStatic(w.main, ui.OptsStatic().WndStyle(co.WS_CHILD|co.WS_VISIBLE|co.WS_CLIPSIBLINGS)) // behind the text
 	w.progress = ui.NewProgressBar(w.main, ui.OptsProgressBar())
 	w.rows = ui.NewListView(w.main, ui.OptsListView().
 		CtrlStyle(co.LVS_REPORT|co.LVS_NOSORTHEADER|co.LVS_SINGLESEL|co.LVS_SHOWSELALWAYS).
@@ -107,7 +105,9 @@ func (w *window) arrange(size win.SIZE) {
 		place(button, start, y(14), start+buttonWidth, y(40))
 	}
 	detail := height - y(136+8+24) // the status bar is below it
-	place(w.banner, left, y(52), right, y(144))
+	place(w.title, x(32), y(58), width-x(32), y(94))
+	place(w.text, x(32), y(96), width-x(32), y(140))
+	place(w.band, left, y(52), right, y(144))
 	place(w.progress, left, y(148), right, y(154))
 	place(w.rows, left, y(160), right, detail-y(8))
 	place(w.detail, left, detail, right, detail+y(136))
@@ -118,7 +118,8 @@ func (w *window) arrange(size win.SIZE) {
 func (w *window) handle() {
 	const timer = 1
 	w.main.On().WmCreate(func(ui.WmCreate) int {
-		w.large, w.normal = font(20, co.FW_SEMIBOLD), font(11, co.FW_NORMAL)
+		setFont(w.title, 20, co.FW_SEMIBOLD)
+		setFont(w.text, 11, co.FW_NORMAL)
 		w.refresh()
 		_ = w.main.Hwnd().SetTimer(timer, int(refreshEvery/time.Millisecond))
 		return 0
@@ -136,7 +137,15 @@ func (w *window) handle() {
 			w.arrange(p.ClientAreaSize())
 		}
 	})
-	w.main.On().WmDrawItem(func(p ui.WmDrawItem) { w.drawBanner(p.DrawItemStruct()) })
+
+	w.main.On().WmCtlColorStatic(func(p ui.WmCtlColor) win.HBRUSH {
+		if c := p.HwndControl(); c != w.title.Hwnd() && c != w.text.Hwnd() && c != w.band.Hwnd() {
+			return win.HBRUSH(w.main.Hwnd().DefWindowProc(co.WM_CTLCOLORSTATIC, p.Raw.WParam, p.Raw.LParam))
+		}
+		_, _ = p.Hdc().SetTextColor(win.RGB(255, 255, 255))
+		_, _ = p.Hdc().SetBkMode(co.BKMODE_TRANSPARENT)
+		return w.paint
+	})
 
 	w.adapters.On().CbnDropDown(w.refresh) // adapters come and go
 	w.adapters.On().CbnSelChange(func() {
@@ -184,9 +193,7 @@ func (w *window) handle() {
 		}
 		p.ClrText = win.GetSysColor(co.COLOR_WINDOWTEXT)
 		if i := int(p.Nmcd.DwItemSpec); p.ISubItem == 0 && i < len(w.view.Rows) {
-			if color, ok := verdictColors[w.view.Rows[i].Level]; ok {
-				p.ClrText = color
-			}
+			p.ClrText = colors[w.view.Rows[i].Level]
 		}
 		return co.CDRF_DODEFAULT
 	})
@@ -241,8 +248,11 @@ func (w *window) refresh() {
 	w.stress.Hwnd().EnableWindow(now.Checked)
 
 	if now.Banner != was.Banner {
-		_ = w.banner.Hwnd().SetWindowText(now.Banner.Title + ". " + now.Banner.Text) // for screen readers
-		_ = w.banner.Hwnd().InvalidateRect(nil, true)
+		_ = w.paint.DeleteObject()
+		w.paint, _ = win.CreateBrushIndirect(&win.LOGBRUSH{Style: co.BRS_SOLID, Color: colors[now.Banner.Level]})
+		_ = w.title.Hwnd().SetWindowText(now.Banner.Title)
+		_ = w.text.Hwnd().SetWindowText(now.Banner.Text)
+		_ = w.band.Hwnd().InvalidateRect(nil, true)
 		w.progress.SetRange(0, now.Banner.Max).SetPos(now.Banner.Now)
 		w.progress.Hwnd().ShowWindow(map[bool]co.SW{true: co.SW_SHOWNA, false: co.SW_HIDE}[now.Banner.Max > 0])
 	}
@@ -291,49 +301,16 @@ func (w *window) explain(r row) {
 	w.shown = r
 }
 
-var (
-	verdictColors = map[check.Level]win.COLORREF{
-		check.Good: win.RGB(0, 108, 16), check.Warning: win.RGB(148, 87, 0), check.Bad: win.RGB(196, 43, 44),
-	}
-	bannerColors = map[check.Level]win.COLORREF{
-		check.Good: win.RGB(0, 108, 16), check.Unknown: win.RGB(77, 77, 77), check.Warning: win.RGB(251, 179, 21), check.Bad: win.RGB(181, 37, 38),
-	}
-)
-
-func (w *window) drawBanner(d *win.DRAWITEMSTRUCT) {
-	b, area := w.view.Banner, d.RcItem
-	brush, err := win.CreateBrushIndirect(&win.LOGBRUSH{Style: co.BRS_SOLID, Color: bannerColors[b.Level]})
-	if err != nil {
-		return
-	}
-	defer func() { _ = brush.DeleteObject() }()
-	_ = d.Hdc.FillRect(&area, brush)
-	ink := win.RGB(255, 255, 255)
-	if b.Level == check.Warning {
-		ink = win.RGB(25, 25, 25)
-	}
-	_, _ = d.Hdc.SetTextColor(ink)
-	_, _ = d.Hdc.SetBkMode(co.BKMODE_TRANSPARENT)
-	write := func(f win.HFONT, text string, top int, format co.DT) {
-		area := win.RECT{Left: area.Left + int32(ui.DpiX(16)), Top: area.Top + int32(ui.DpiY(top)), Right: area.Right - int32(ui.DpiX(16)), Bottom: area.Bottom}
-		t, err := windows.UTF16PtrFromString(text)
-		if err != nil {
-			return
-		}
-		if old, err := d.Hdc.SelectObjectFont(f); err == nil {
-			_, _, _ = drawText.Call(uintptr(d.Hdc), uintptr(unsafe.Pointer(t)), ^uintptr(0), uintptr(unsafe.Pointer(&area)), uintptr(format|co.DT_NOPREFIX))
-			_, _ = d.Hdc.SelectObjectFont(old)
-		}
-	}
-	write(w.large, b.Title, 6, co.DT_SINGLELINE)
-	write(w.normal, b.Text, 44, co.DT_WORDBREAK|co.DT_END_ELLIPSIS)
+// colors are dark enough for text on white, and for white text on them.
+var colors = map[check.Level]win.COLORREF{
+	check.Good: win.RGB(0, 108, 16), check.Unknown: win.RGB(77, 77, 77), check.Warning: win.RGB(148, 87, 0), check.Bad: win.RGB(181, 37, 38),
 }
 
-func font(points int, weight co.FW) win.HFONT {
+func setFont(s *ui.Static, points int, weight co.FW) {
 	f := win.LOGFONT{Height: -int32(ui.DpiY(points * 96 / 72)), Weight: weight, Quality: co.QUALITY_CLEARTYPE}
 	f.SetFaceName("Segoe UI")
 	h, _ := win.CreateFontIndirect(&f) // without it, Windows uses its own font
-	return h
+	_, _ = s.Hwnd().SendMessage(co.WM_SETFONT, win.WPARAM(h), 1)
 }
 
 // alert shows a message and waits for OK.
