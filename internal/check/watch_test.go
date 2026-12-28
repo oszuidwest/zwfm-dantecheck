@@ -65,12 +65,12 @@ func TestWatchOthers(t *testing.T) {
 	t.Parallel()
 	w, run := overnight()
 	s := sending(0)
-	s.Others = []dante.Flow{{Key: "speaker 0", Number: 1, Sender: "Mixer", Receiver: "Speaker", NewLate: 1}}
+	s.Others = []dante.Flow{{Key: "speaker 0", Number: 1, Sender: dante.UnknownSender, Receiver: "Speaker", NewLate: 1}}
 	run(time.Second, s)
 	s.Others[0].Sender = "PC" // now we know that it is ours, but it is still the same packet
 	s.Flows, s.Others = append(s.Flows, s.Others...), nil
 	run(3*time.Minute, s)
-	expect(t, w, Warning, "Measured for 3 min, 1 event", "28 Dec 22:00:01  Other flow, Mixer to Speaker, flow 1: 1 late packet")
+	expect(t, w, Warning, "Measured for 3 min, 1 event", "28 Dec 22:00:01  Other flow, unknown to Speaker, flow 1: 1 late packet")
 }
 
 func TestWatchGaps(t *testing.T) {
@@ -84,8 +84,10 @@ func TestWatchGaps(t *testing.T) {
 	for i := range 60 {
 		w.Add(watchFrom.Add(time.Hour+time.Duration(i+1)*time.Second), fresh)
 	}
-	expect(t, w, Unknown, "Measured for 1 min 1 s of 1 h 1 min, 1 event",
-		"28 Dec 22:00:01  No measurements: this PC was asleep or too busy, or its clock changed, over 59 min 59 s")
+	w.Add(watchFrom.Add(3*time.Hour), stale) // and it slept again
+	expect(t, w, Unknown, "Measured for 1 min 1 s of 3 h, 2 events",
+		"28 Dec 22:00:01  No measurements: this PC was asleep or too busy, or its clock changed, over 59 min 59 s",
+		"28 Dec 23:01:00  No measurements: this PC was asleep or too busy, or its clock changed, over 1 h 59 min, 1 h 0 min 59 s after the previous one started")
 }
 
 func TestWatchSilence(t *testing.T) {
@@ -124,13 +126,15 @@ func TestWatchSilentPC(t *testing.T) {
 
 func TestWatchIsBounded(t *testing.T) {
 	t.Parallel()
-	w := NewWatch(watchFrom)
-	for i := range maxEvents + 10 {
-		late := sending(uint32(min(i, 2)))
-		late.Others = []dante.Flow{{Key: "speaker 0", NewLate: uint32(i)}}
-		w.Add(watchFrom.Add(time.Duration(i)*2*time.Minute), late)
-	}
-	if r := w.Result(); len(w.Events()) != maxEvents || r.Level != Bad || !strings.Contains(r.Found, "the last 500 are listed") {
-		t.Errorf("%d events, %+v", len(w.Events()), r) // the late packets of this PC are no longer in the list
+	for own, level := range map[int]Level{0: Warning, 2: Bad} {
+		w := NewWatch(watchFrom)
+		for i := range maxEvents + 10 {
+			late := sending(uint32(min(i, own)))
+			late.Others = []dante.Flow{{Key: "speaker 0", NewLate: uint32(i)}}
+			w.Add(watchFrom.Add(time.Duration(i)*2*time.Minute), late)
+		}
+		if r := w.Result(); len(w.Events()) != maxEvents || r.Level != level || !strings.Contains(r.Found, "the last 500 are listed") {
+			t.Errorf("%d events, %+v", len(w.Events()), r) // the late packets of this PC are no longer in the list
+		}
 	}
 }

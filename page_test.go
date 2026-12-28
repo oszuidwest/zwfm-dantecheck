@@ -228,7 +228,7 @@ func TestBanner(t *testing.T) {
 		{examination{Done: true, Results: []check.Result{good}, Tested: []check.Result{broken, broken}}, "critical", "Link speed and Link speed"},
 		{examination{Done: true, Results: []check.Result{good, result("Driver", check.Unknown)}}, "", "Unknown: Driver."},
 		{examination{Done: true, Stopped: true, Results: []check.Result{good, slow}}, "", "results so far"},
-		{examination{Done: true, Stopped: true, Watch: true, Results: []check.Result{slow}}, "warning", "Check: Power plan."},
+		{examination{Done: true, Stopped: true, Watch: true, Results: []check.Result{result("Events", check.Warning), good}}, "warning", "Check: Events."},
 		{examination{Watch: true, Results: []check.Result{broken}}, "", "Click Stop"},
 		{examination{Watch: true, Results: []check.Result{{Level: check.Bad, Found: "2 late", Flows: []dante.Flow{{}}}}}, "critical", "2 late."},
 	} {

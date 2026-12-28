@@ -62,11 +62,15 @@ func TestLoadJudges(t *testing.T) {
 	const ms = time.Millisecond
 	cancelled, cancel := context.WithCancel(t.Context())
 	cancel()
+	halfway, stop := context.WithTimeout(t.Context(), 100*ms)
+	defer stop()
 	short, long := Phase{Length: ms}, Phase{Length: time.Hour}
 	onDisk := Phase{Length: 300 * ms, writers: 4} // in a folder that does not exist
 	good, late := fakeNetwork{audio(ms, 0)}, fakeNetwork{audio(ms, 1)}
 	gone := audio(ms, 3) // listening fails after the late packet
 	gone.ListenFailed, gone.Missing, gone.Flows[0].Counted = true, "Gone", false
+	partly, tight := audio(ms, 0), audio(5*ms, 0)
+	partly.Missing, tight.Missing = "Gone", "Gone"
 	others := dante.Snapshot{Missing: "Gone", Others: gone.Flows}
 	alsoOthers := func(s dante.Snapshot) fakeNetwork { s.Others = gone.Flows; return fakeNetwork{s} }
 	for _, c := range []struct {
@@ -79,7 +83,8 @@ func TestLoadJudges(t *testing.T) {
 		want    Level
 		text    string
 	}{
-		{"little headroom", t.Context(), short, fakeNetwork{audio(5*ms, 0)}, true, 2, Warning, "Up to 50% of the latency setting (5.0 ms), 0 new late"},
+		{"cancelled halfway", halfway, long, good, false, 1, Unknown, "Cancelled"},
+		{"little headroom", t.Context(), short, fakeNetwork{tight}, true, 2, Warning, "Up to 50% of the latency setting (5.0 ms), 0 new late"},
 		{"late on other flows", t.Context(), short, fakeNetwork{others}, true, 2, Warning, "3 new late packets on flows not known to be from or to this PC. Gone."},
 		{"late on other flows only", t.Context(), short, alsoOthers(good[0]), true, 2, Warning, "At the same time, receivers reported 3 new late packets"},
 		{"late here and on other flows", t.Context(), short, alsoOthers(late[0]), false, 2, Bad, "Audio may drop out. At the same time, receivers reported 3"},
@@ -87,9 +92,9 @@ func TestLoadJudges(t *testing.T) {
 		{"load fails, but late", t.Context(), onDisk, late, false, 2, Bad, "Audio may drop out. The load failed"},
 		{"no load on a core, but late", t.Context(), Phase{Length: ms, full: true}, late, false, 2, Bad, "Late packets"},
 		{"no load on a core", t.Context(), Phase{Length: ms, full: true}, good, true, 2, Unknown, "proves nothing"},
-		{"not complete", t.Context(), short, fakeNetwork{{Missing: "Gone"}}, true, 2, Unknown, "Gone."},
+		{"not complete", t.Context(), short, fakeNetwork{partly}, true, 2, Unknown, "Gone."},
 		{"cancelled", cancelled, long, good, false, 1, Unknown, "Cancelled"},
-		{"cancelled, but little headroom", cancelled, long, fakeNetwork{audio(5*ms, 0)}, false, 1, Warning, "headroom"},
+		{"cancelled, but little headroom", cancelled, long, fakeNetwork{tight}, false, 1, Warning, "headroom"},
 		{"cancelled, but late", cancelled, long, late, false, 1, Bad, "Late packets"},
 		{"late", t.Context(), long, fakeNetwork{gone}, true, 1, Bad, "Audio may drop out. Gone. The test stopped here."},
 		{"late, go on", t.Context(), short, fakeNetwork{gone}, false, 2, Bad, "Audio may drop out. Gone."},

@@ -120,9 +120,10 @@ func TestRestart(t *testing.T) {
 	if s := n.snapshot(now); !n.devices[pcID].interrupted || s.Flows[0].NewLate != 3 {
 		t.Errorf("10 seconds of silence: %+v", s)
 	}
-	n.devices[pcID].flows = append(n.devices[pcID].flows, flow{peak: time.Millisecond, newLate: 2})
+	mixer := &device{interrupted: true, flows: []flow{{}, {peak: time.Millisecond, newLate: 2}}}
+	n.devices[mixerID] = mixer
 	n.Restart()
-	if s := n.snapshot(now); len(s.Flows) != 1 || s.Flows[0].Peak != 0 || s.Flows[0].NewLate != 0 || n.devices[pcID].flows[1] != (flow{}) || n.devices[pcID].interrupted {
+	if s := n.snapshot(now); len(s.Flows) != 1 || s.Flows[0].Peak != 0 || s.Flows[0].NewLate != 0 || n.devices[pcID].interrupted || mixer.flows[1] != (flow{}) || mixer.interrupted {
 		t.Errorf("a new measurement: %+v", s)
 	}
 	n.hear(now.Add(time.Second), pcID, 4, time.Millisecond, 104)
@@ -142,6 +143,11 @@ func TestRestart(t *testing.T) {
 	if f := n.snapshot(now).Flows[0]; f.Peak != time.Millisecond || f.NewLate != 2 || f.Counted {
 		t.Errorf("listening failed after a late packet: %+v", f)
 	}
+	n.problem = nil // listening works again
+	if n.hear(now, pcID, 10, time.Millisecond, 2); !strings.Contains(n.snapshot(now).Missing, "interrupted") {
+		t.Error("the failure is forgotten")
+	}
+	n.fail(errors.New("adapter gone"))
 	n.Restart()
 	if n.problem = nil; !n.devices[pcID].interrupted {
 		t.Error("the new measurement started without listening")
