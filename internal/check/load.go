@@ -77,6 +77,9 @@ func (l Load) Run(ctx context.Context, phases []Phase, done func(Result)) {
 // reports whether a late packet stops the test.
 func (l Load) phase(ctx context.Context, p Phase) (r Result, stopped bool) {
 	l.Network.Restart()
+	if s := l.Network.Snapshot(); s.ListenFailed { // a load without a measurement proves nothing
+		return Result{Name: p.Name, Found: s.Missing}, false
+	}
 	before, errBefore := coreTimes()
 	loading, stop := context.WithTimeout(ctx, p.Length)
 	defer stop()

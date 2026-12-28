@@ -58,7 +58,8 @@ type device struct {
 	last             uint16    // its number
 	interrupted      bool      // something was gone for too long since the last Restart
 	received, missed int
-	flows            []flow    // by slot
+	flows            []flow    // by slot, also the ones it no longer has
+	slots            int       // how many it has now
 	setup            *setup    // nil until it is read
 	asked            time.Time // start of the last read
 }
@@ -204,8 +205,9 @@ func (n *Network) receive(now time.Time, from netip.Addr, h *heartbeat) {
 	d.addr = from
 	d.received++
 	d.missed += missed
-	if more := h.slots - len(d.flows); more > 0 {
-		d.flows = append(d.flows, make([]flow, more)...)
+	if h.slots > 0 {
+		d.slots = h.slots
+		d.flows = append(d.flows, make([]flow, max(0, d.slots-len(d.flows)))...)
 	}
 	for slot, latency := range h.latency {
 		f := &d.flows[slot]

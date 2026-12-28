@@ -72,6 +72,10 @@ func TestMissing(t *testing.T) {
 		own    int
 	}{
 		{"nothing", func(*Network) {}, "", 2},
+		{"nothing, but the receiver had more slots before", func(n *Network) {
+			n.receive(start, mixerAddr, &heartbeat{id: mixerID, sequence: 2, slots: 2})
+			n.hear(start, mixerID, 3, ms, 0)
+		}, "", 2},
 		{"listening", func(n *Network) { n.problem = errors.New("adapter gone") }, "Cannot listen: adapter gone", 2},
 		{"Dante", func(n *Network) { delete(n.devices, pcID) }, "No Dante status messages", 1},
 		{"messages from this PC", func(n *Network) { n.devices[pcID].heard = start.Add(-Gone) }, "No recent Dante", 2},
