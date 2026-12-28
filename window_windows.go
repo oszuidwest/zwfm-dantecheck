@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"runtime"
@@ -53,6 +54,10 @@ func showWindow(s *session) (err error) {
 			err = fmt.Errorf("the window failed: %v", problem)
 		}
 	}()
+	defer s.halt()
+	if err := s.start(s.options); errors.Is(err, errNoAdapter) {
+		s.choose("") // with another name, the user chooses from the list
+	}
 	w := &window{session: s}
 	w.build()
 	w.handle()
@@ -93,10 +98,11 @@ func (w *window) handle() {
 		setFont(w.title, 20, co.FW_SEMIBOLD)
 		setFont(w.text, 11, co.FW_NORMAL)
 		w.refresh()
-		// Sizes are for a display without scaling. A small screen gets a shorter list.
-		screen := win.SIZE{Cx: win.GetSystemMetrics(co.SM_CXSCREEN), Cy: win.GetSystemMetrics(co.SM_CYSCREEN)}
-		size := win.SIZE{Cx: min(int32(ui.DpiX(916)), screen.Cx), Cy: min(int32(ui.DpiY(799)), screen.Cy*85/100)}
-		_ = w.main.Hwnd().MoveWindow(win.POINT{X: (screen.Cx - size.Cx) / 2, Y: (screen.Cy - size.Cy) / 2}, size, false)
+		// In the middle of the same display. A small one gets a shorter list.
+		display, _ := w.main.Hwnd().MonitorFromWindow(co.MONITOR_DEFAULTTONEAREST).GetMonitorInfo()
+		area := display.RcWork
+		size := win.SIZE{Cx: min(int32(ui.DpiX(916)), area.Right-area.Left), Cy: min(int32(ui.DpiY(799)), area.Bottom-area.Top)}
+		_ = w.main.Hwnd().MoveWindow(win.POINT{X: (area.Left + area.Right - size.Cx) / 2, Y: (area.Top + area.Bottom - size.Cy) / 2}, size, false)
 		_ = w.main.Hwnd().SetTimer(timer, int(refreshEvery/time.Millisecond))
 		return 0
 	})

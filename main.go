@@ -52,7 +52,7 @@ func command(ctx context.Context, args []string, out io.Writer) error {
 	if !*text {
 		// Not in the folders of a user, because dantecheck often runs as administrator.
 		o.reports = filepath.Join(cmp.Or(os.Getenv("ProgramData"), os.TempDir()), "dantecheck")
-		err := serve(ctx, o, *name)
+		err := showWindow(&session{ctx: ctx, options: o, list: adapters, chosen: *name})
 		if err != nil {
 			alert("dantecheck stopped: " + err.Error())
 		}

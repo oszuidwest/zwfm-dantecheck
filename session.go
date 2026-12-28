@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -27,16 +26,6 @@ type session struct {
 	stopping bool
 	latest   examination
 	problem  error
-}
-
-// serve shows the check in a window, until someone closes it.
-func serve(ctx context.Context, o options, adapter string) error {
-	s := &session{ctx: ctx, options: o, list: adapters, chosen: adapter}
-	defer s.halt()
-	if err := s.start(o); errors.Is(err, errNoAdapter) {
-		s.choose("") // with another name, the user chooses from the list
-	}
-	return showWindow(s)
 }
 
 // choose selects the adapter for the next check.
