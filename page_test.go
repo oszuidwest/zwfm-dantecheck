@@ -238,6 +238,7 @@ func TestBanner(t *testing.T) {
 		{examination{Done: true, Stopped: true, Results: []check.Result{good, slow}}, "", "results so far"},
 		{examination{Done: true, Stopped: true, Watch: true, Results: []check.Result{result("Events", check.Bad), broken}}, "critical", "Fix first: Link speed."},
 		{examination{Done: true, Stopped: true, Watch: true, Results: []check.Result{result("Events", check.Warning), good}}, "warning", "Check: Events."},
+		{examination{Done: true, Events: []check.Event{{}}, Results: []check.Result{result("Events", check.Bad), broken}}, "critical", "Fix first: Link speed."},
 		{examination{Watch: true, Results: []check.Result{slow}}, "", "No audio flows to or from this PC heard yet"},
 		{examination{Watch: true, Results: []check.Result{slow, {Name: "Latency", Flows: []dante.Flow{{}}}}}, "", "No late packets reported on flows to or from this PC"},
 		{examination{Watch: true, Results: []check.Result{broken}}, "critical", "Late packets were reported"},

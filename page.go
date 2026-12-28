@@ -342,7 +342,7 @@ func bannerOf(e examination, problem string, now time.Time) banner {
 	}
 	b := banner{Class: "ok", Title: "All checks passed", Text: "No problems found for Dante on this PC."}
 	worst := check.Worst(all)
-	if e.Watch && len(names[worst]) > 1 { // rather name the cause than the list of events
+	if (e.Watch || len(e.Events) > 0) && len(names[worst]) > 1 { // rather name the cause than the list of events
 		names[worst] = slices.DeleteFunc(names[worst], func(name string) bool { return name == e.Results[0].Name })
 	}
 	switch worst {
