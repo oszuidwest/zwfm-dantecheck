@@ -83,7 +83,7 @@ func TestLoadJudges(t *testing.T) {
 		want    Level
 		text    string
 	}{
-		{"cancelled halfway", halfway, long, good, false, 1, Unknown, "This phase was stopped early"},
+		{"cancelled halfway", halfway, long, good, false, 1, Unknown, "Stopped during this phase"},
 		{"little headroom", t.Context(), short, fakeNetwork{tight}, true, 2, Warning, "Peak latency up to 50% of the latency setting (5.0 ms), 0 new late"},
 		{"late on other flows", t.Context(), short, fakeNetwork{others}, true, 2, Warning, "3 new late packets on flows with no known link to this PC. Gone."},
 		{"late on other flows only", t.Context(), short, alsoOthers(good[0]), true, 2, Warning, "3 new late packets on flows with no known link to this PC."},
@@ -93,7 +93,7 @@ func TestLoadJudges(t *testing.T) {
 		{"no load on a core, but late", t.Context(), Phase{full: true}, late, false, 2, Bad, "The latency is too high"},
 		{"no load on a core", t.Context(), Phase{full: true}, good, true, 2, Unknown, "does not count"},
 		{"not complete", t.Context(), short, fakeNetwork{partly}, true, 2, Unknown, "Gone."},
-		{"cancelled", cancelled, long, good, false, 1, Unknown, "This phase was stopped early"},
+		{"cancelled", cancelled, long, good, false, 1, Unknown, "Stopped during this phase"},
 		{"cancelled, but little headroom", cancelled, long, fakeNetwork{tight}, false, 1, Warning, "Keep the peak latency below 50%"},
 		{"cancelled, but late", cancelled, long, late, false, 1, Bad, "The latency is too high"},
 		{"late", t.Context(), long, fakeNetwork{gone}, true, 1, Bad, "Audio may drop out. Gone. The stress test stopped here."},

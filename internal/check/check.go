@@ -260,7 +260,7 @@ func judgeAdapter(f Facts) []Result {
 			f.Address, func(a Address) (Level, string, string) {
 				return warnIf(len(a.Shared) > 0, a.Subnet.String()+", no overlap with other adapters",
 					a.Subnet.String()+", overlaps with: "+strings.Join(a.Shared, ", "),
-					"Overlapping subnets cause problems for Dante. Move the other adapter to another subnet, or disable it.")
+					"Move each listed adapter to its own subnet, or disable it.")
 			}),
 		judge("Driver", "Checks for a classic NDIS driver or a newer NetAdapterCx driver. In our test, a NetAdapterCx driver caused late packets on a busy PC.",
 			f.Driver, func(d Driver) (Level, string, string) {
@@ -293,14 +293,11 @@ func judgeAdapter(f Facts) []Result {
 		judge("Packet errors", "Counts packet errors and discarded packets, sent and received.",
 			f.Drops, func(d Drops) (Level, string, string) {
 				found := fmt.Sprintf("%d discarded, %d with errors since the adapter started", d.Discards, d.Errors)
-				switch {
-				case d.New > 0:
+				if d.New > 0 {
 					return Warning, fmt.Sprintf("%s. %d during this check", found, d.New),
 						"Check the cable, the switch port and the driver. If packets are discarded, a higher Receive Buffers value can help."
-				case d.Discards+d.Errors > 0:
-					return Warning, found, "Run the check again later to see if these counts rise."
 				}
-				return Good, found, ""
+				return warnIf(d.Discards+d.Errors > 0, found, found, "Run the check again later to see if these counts rise.")
 			}),
 	}
 }

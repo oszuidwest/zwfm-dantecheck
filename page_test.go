@@ -251,10 +251,11 @@ func TestPageAdapterGone(t *testing.T) {
 	t.Parallel()
 	var text strings.Builder
 	p := page{latest: examination{Adapter: "Dante", Done: true}}
-	if err := pageTemplate.Execute(&text, p.view([]dante.Adapter{{Name: "Wi-Fi"}}, time.Now())); err != nil {
+	v := p.view([]dante.Adapter{{Name: "Wi-Fi"}}, time.Now())
+	if err := pageTemplate.Execute(&text, v); err != nil {
 		t.Fatal(err)
 	}
-	contains(t, text.String(), `<option value="" selected>Choose an adapter</option>`, "Click Run check.</p>") // else these results seem to be of Wi-Fi
+	contains(t, text.String(), "<h1>"+v.Banner.Title+"</h1>", `<option value="" selected>Choose an adapter</option>`, "Click Run check.</p>") // else these results seem to be of Wi-Fi
 }
 
 func TestMeters(t *testing.T) {

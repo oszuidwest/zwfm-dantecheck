@@ -25,7 +25,7 @@ const updateList = (old, fresh) => {
   else {
     if (was && is) is.parentElement.open = was.parentElement.open;
     const again = (used) => used && (used === was ? is : fresh.querySelector(`.help[aria-label="${used.ariaLabel}"]`));
-    const focused = again(old.querySelector('summary:focus, .help:focus'));
+    const focused = old.contains(document.activeElement) && again(document.activeElement);
     const reading = again(old.querySelector('.help:has(+ :popover-open)'));
     old.replaceWith(fresh);
     if (focused) (focused.checkVisibility() ? focused : is).focus();
