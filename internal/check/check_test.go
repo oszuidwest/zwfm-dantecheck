@@ -126,7 +126,7 @@ func TestJudge(t *testing.T) {
 		{"late now", flows("", measured(ms, 9, 2), measured(ms, 0, 1)), "Latency", Bad, "2 flows. Up to 10% of the latency setting (1.0 ms), 3 new late packets reported"},
 		{"late earlier", flows("", measured(ms, 7, 0)), "Latency", Warning, "0 new late"},
 		{"late earlier, setting unknown", flows("Setting", dante.Flow{Peak: ms, Late: 7, Counted: true}), "Latency", Warning, "Up to 1.0 ms with an unknown setting"},
-		{"late earlier, old count", flows("Old", dante.Flow{Peak: ms, Limit: 10 * ms, Late: 7}), "Latency", Unknown, "0 new late"},
+		{"late earlier, old count", flows("Old", dante.Flow{Peak: ms, Limit: 10 * ms, Late: 7}), "Latency", Warning, "0 new late"},
 		{"listening failed", func(f *Facts) {
 			f.Network.Value.ListenFailed, f.Network.Value.Up = true, false
 			f.Network.Value.Missing = "Gone"

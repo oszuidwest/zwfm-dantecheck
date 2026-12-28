@@ -459,9 +459,7 @@ func judgeLatency(s dante.Snapshot) (Level, string, string) {
 	level, found, advice := judgeFlows(s)
 	var earlier uint32
 	for _, f := range s.Flows {
-		if f.Counted {
-			earlier += f.Late
-		}
+		earlier += f.Late // also after an interruption
 	}
 	if level < Warning && earlier > 0 {
 		level, advice = Warning, "The counters show "+count(int(earlier), "late packet", "late packets")+". Click Start watch, or use --duration 5h, to see if the number rises."

@@ -48,8 +48,10 @@ func command(ctx context.Context, args []string, out io.Writer) error {
 	if fs.NArg() > 0 {
 		return fmt.Errorf("unknown argument %q", fs.Arg(0))
 	}
-	o := options{groups: dante.StandardGroups(), duration: *duration, pause: 5 * time.Second, reports: reportsDir()}
+	o := options{groups: dante.StandardGroups(), duration: *duration, pause: 5 * time.Second}
 	if !*text {
+		// Not in the folders of a user, because dantecheck often runs as administrator.
+		o.reports = filepath.Join(cmp.Or(os.Getenv("ProgramData"), os.TempDir()), "dantecheck")
 		err := serve(ctx, o, *name)
 		if err != nil {
 			alert("dantecheck cannot start: " + err.Error())
@@ -67,11 +69,6 @@ func command(ctx context.Context, args []string, out io.Writer) error {
 		return fmt.Errorf("%w; choose one with --adapter", err)
 	}
 	return report(ctx, out, o)
-}
-
-// reportsDir is outside the folders of a user, because dantecheck often runs as administrator.
-func reportsDir() string {
-	return filepath.Join(cmp.Or(os.Getenv("ProgramData"), os.TempDir()), "dantecheck")
 }
 
 var errNoAdapter = errors.New("network adapter not found")

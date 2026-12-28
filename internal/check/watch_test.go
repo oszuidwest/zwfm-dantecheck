@@ -84,6 +84,9 @@ func TestWatchGaps(t *testing.T) {
 	for i := range 60 {
 		w.Add(watchFrom.Add(time.Hour+time.Duration(i+1)*time.Second), fresh)
 	}
+	if r := w.Result(); r.Level != Unknown {
+		t.Errorf("a good minute hides the gap: %+v", r)
+	}
 	w.Add(watchFrom.Add(3*time.Hour), stale) // and it slept again
 	expect(t, w, Unknown, "Measured for 1 min of 3 h, 3 events",
 		"28 Dec 22:00:00  Adapter gone, over 1 s",
@@ -132,6 +135,9 @@ func TestWatchIsBounded(t *testing.T) {
 		for i := range maxEvents + 10 {
 			late := sending(uint32(min(i, own)))
 			late.Others = []dante.Flow{{Key: "speaker 0", NewLate: uint32(i)}}
+			if own == 0 {
+				late.Flows = nil
+			}
 			w.Add(watchFrom.Add(time.Duration(i)*2*time.Minute), late)
 		}
 		if r := w.Result(); len(w.Events()) != maxEvents || r.Level != level || !strings.Contains(r.Found, "the last 500 are listed") {
