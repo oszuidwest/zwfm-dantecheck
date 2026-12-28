@@ -11,7 +11,6 @@ import (
 	"path/filepath"
 	"runtime"
 	"runtime/debug"
-	"slices"
 	"sync"
 	"time"
 
@@ -59,175 +58,62 @@ func Phases() []Phase {
 	}
 }
 
-// readEvery is more often than devices send their latency, so none is missed.
+// readEvery is how soon the test stops after a late packet.
 const readEvery = 250 * time.Millisecond
 
 // diskThreads is how many threads write to the disk. The others calculate.
 const diskThreads = 4
 
-// PhaseResult is the outcome of one phase.
-type PhaseResult struct {
-	Phase         Phase
-	Busy          Fact[float64] // load of the quietest core, in percent
-	Peak          time.Duration // highest latency during the phase
-	Share         Fact[float64] // of the latency setting, in percent
-	Late          uint32        // new late packets to and from this PC
-	Others        uint32        // new late packets on other flows
-	MissingCounts bool          // not every own flow could be compared
-	MissingPeak   bool          // not every own flow was measured in this phase
-	Stopped       bool          // the test ended here because of late packets
-	Err           error
-	LoadErr       error
-}
-
-// Result turns the outcome into a row of the report.
-func (p PhaseResult) Result() Result {
-	r := Result{Name: p.Phase.Name}
-	if p.Err != nil && p.Others == 0 && Timing(p.Late, p.Share.Value) < Warning { // what was measured still counts
-		r.Found = Sentence(p.Err.Error())
-		return r
-	}
-	busy := "processor load unknown"
-	if p.Busy.Known {
-		busy = fmt.Sprintf("quietest core %d%%", int(p.Busy.Value))
-	}
-	r.Found = Sentence(timingText(p.Peak, p.Share, p.Late, p.MissingCounts || p.Err != nil)) + ", " + busy
-	switch timing := Timing(p.Late, p.Share.Value); {
-	case timing == Bad:
-		r.Level, r.Advice = Bad, "Late packets were reported or latency reached the limit. Check the driver first."
-		if p.Stopped {
-			r.Advice += " The test stopped here."
-		}
-	case p.Others > 0:
-		r.Level, r.Advice = Warning, "At the same time, receivers reported "+count(int(p.Others), "new late packet", "new late packets")+" on flows not known to be from or to this PC."
-	case timing == Warning:
-		r.Level, r.Advice = Warning, "At most half of the latency setting is left as headroom."
-	case p.LoadErr != nil:
-		r.Found = Sentence(p.LoadErr.Error())
-	case !p.Share.Known:
-		r.Advice = p.Share.Why
-	case p.MissingPeak:
-		r.Advice = "Not every flow had a latency measurement in this phase."
-	case p.Phase.full && (!p.Busy.Known || p.Busy.Value < 95):
-		r.Advice = "Could not confirm a full load on every core, so this phase proves nothing."
-	case !p.MissingCounts:
-		r.Level = Good
-	}
-	return r
-}
-
 // Load is the stress test.
 type Load struct {
+	Network interface { // the measurement
+		Restart()
+		Snapshot() dante.Snapshot
+	}
 	Dir      string        // for temporary files
-	Pause    time.Duration // after each phase: the counters arrive about every second
+	Pause    time.Duration // after a phase: the counters arrive about every second
 	StopLate bool          // stop at the first late packet
-	Read     func() (dante.Snapshot, error)
-	Done     func(PhaseResult)
 }
 
-// Run goes through the phases and passes each outcome to Done.
-func (l Load) Run(ctx context.Context, phases []Phase) {
-	for _, p := range phases {
-		r := l.phase(ctx, p)
-		if ctx.Err() != nil {
-			r.Err = errors.New("cancelled")
-		}
-		r.Stopped = l.StopLate && r.Late > 0
-		l.Done(r)
-		if r.Stopped || ctx.Err() != nil {
-			return
-		}
-	}
-}
-
-var errSilent = errors.New("no recent Dante status messages heard from this PC")
-
-func (l Load) phase(ctx context.Context, p Phase) PhaseResult {
-	r := PhaseResult{Phase: p}
-	before, err := l.Read()
-	if err != nil {
-		r.Err = err
-		return r
-	}
+// Run puts one kind of load on this PC, and judges how the audio arrived during that time.
+func (l Load) Run(ctx context.Context, p Phase) Result {
+	l.Network.Restart()
 	times, busyErr := coreTimes()
-	begin := time.Now()
-
-	end := begin.Add(p.Length)
-	loadCtx, stop := context.WithDeadline(ctx, end)
+	loading, stop := context.WithTimeout(ctx, p.Length)
 	defer stop()
 	loaded := make(chan error, 1)
-	go func() { loaded <- l.burden(loadCtx, p) }()
-
-	known := slices.Concat(before.Flows, before.Others) // a flow can turn out to be from this PC
-	// Peak in a snapshot covers all time since the start. This phase needs its own.
-	measured := map[string]bool{}
-	var during []dante.Flow
-	var seen uint32
-	for loadCtx.Err() == nil {
-		sleep(loadCtx, readEvery) // also read at the end of the phase
-		s, err := l.Read()
-		if err != nil {
-			r.Err = err // late packets can be missed now
-			continue
-		}
-		if !s.Up {
-			r.Err = errSilent
-		}
-		r.MissingCounts = r.MissingCounts || slices.ContainsFunc(s.Flows, func(f dante.Flow) bool { return !f.Counted })
-		late, _ := newLate(known, s.Flows)
-		seen = max(seen, late) // a flow can be gone at the next reading
-		if l.StopLate && seen > 0 {
+	go func() { loaded <- l.burden(loading, p) }()
+	for sleep(loading, readEvery) {
+		if level, _, _ := judgeFlows(l.Network.Snapshot()); level == Bad && l.StopLate {
 			stop() // that is proof enough
 		}
-		for _, f := range s.Flows {
-			if f.LatencyAt.Before(begin) || f.LatencyAt.After(end) {
-				continue // measured outside this phase
-			}
-			f.Peak, measured[f.Key] = f.Latency, true
-			during = append(during, f)
+	}
+	loadErr := <-loaded
+	busy, busyErr := quietest(times, busyErr)
+	sleep(ctx, l.Pause)
+
+	s := l.Network.Snapshot()
+	r := Result{Name: p.Name}
+	r.Level, r.Found, r.Advice = judgeFlows(s)
+	if busyErr == nil {
+		r.Found += fmt.Sprintf(", quietest core %d%%", int(busy))
+	}
+	switch others := newLate(s.Others); {
+	case r.Level == Bad:
+		if l.StopLate {
+			r.Advice += " The test stopped here."
 		}
-	}
-	r.Busy = From(quietest(times, busyErr))
-	r.Peak, r.Share = highest(during)
-	r.LoadErr = <-loaded
-	r.Late = seen // also if the next reading fails
-	if !sleep(ctx, l.Pause) {
-		return r
-	}
-	after, err := l.Read()
-	if err != nil {
-		r.Err = err
-		return r
-	}
-	late, matched := newLate(known, after.Flows)
-	r.Late = max(seen, late)
-	switch {
-	case !after.Up || !after.Heard.After(before.Heard):
-		r.Err = errSilent
-	case len(after.Flows) == 0:
-		r.Err = errors.New("no flows to measure")
-	default:
-		r.MissingCounts = r.MissingCounts || !before.Complete || !after.Complete || matched != len(before.Flows) || matched != len(after.Flows)
-		r.MissingPeak = slices.ContainsFunc(after.Flows, func(f dante.Flow) bool { return !measured[f.Key] })
-		r.Others, _ = newLate(known, after.Others)
+	case others > 0:
+		r.Level, r.Advice = Warning, "At the same time, receivers reported "+count(int(others), "new late packet", "new late packets")+" on flows not known to be from or to this PC."
+	case r.Level == Warning:
+	case ctx.Err() != nil:
+		r.Level, r.Advice = Unknown, "Cancelled."
+	case loadErr != nil:
+		r.Level, r.Advice = Unknown, "The load failed: "+loadErr.Error()
+	case r.Level == Good && p.full && (busyErr != nil || busy < 95):
+		r.Level, r.Advice = Unknown, "Could not confirm a full load on every core, so this phase proves nothing."
 	}
 	return r
-}
-
-// newLate adds up the new late packets, and counts the flows with a recent counter both times.
-func newLate(before, after []dante.Flow) (late uint32, matched int) {
-	previous := make(map[string]dante.Flow, len(before))
-	for _, f := range before {
-		previous[f.Key] = f
-	}
-	for _, f := range after {
-		old := previous[f.Key] // a new flow started at zero
-		late += f.NewLate - old.NewLate
-		if old.Counted && f.Counted {
-			matched++
-		}
-	}
-	return late, matched
 }
 
 // quietest returns the load of the quietest core since the previous reading.

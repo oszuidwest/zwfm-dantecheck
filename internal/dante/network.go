@@ -54,6 +54,7 @@ type Network struct {
 type device struct {
 	addr             netip.Addr
 	heard            time.Time
+	interrupted      bool // silent for too long since the last Restart
 	sequence         sequence
 	received, missed int
 	slots            int
@@ -89,11 +90,28 @@ func (n *Network) Run(ctx context.Context) {
 	})
 	for ctx.Err() == nil {
 		if err := n.listen(ctx); err != nil && ctx.Err() == nil {
-			n.set(func() { n.problem = err })
+			n.set(func() {
+				n.problem = err
+				for _, d := range n.devices {
+					d.interrupted = true
+				}
+			})
 			sleep(ctx, retryAfter)
 		}
 	}
 	wg.Wait()
+}
+
+// Restart begins a new measurement. What we know about the devices stays.
+func (n *Network) Restart() {
+	n.set(func() {
+		for _, d := range n.devices {
+			d.interrupted = false
+			for _, f := range d.flows {
+				f.peak, f.newLate = 0, 0
+			}
+		}
+	})
 }
 
 func (n *Network) set(change func()) {
@@ -172,13 +190,14 @@ func (n *Network) receive(now time.Time, from netip.Addr, h *heartbeat) {
 		if len(n.devices) >= maxDevices && h.id != n.id {
 			return
 		}
-		d = &device{flows: map[int]*flow{}}
+		d = &device{heard: now, flows: map[int]*flow{}}
 		n.devices[h.id] = d
 	}
 	missed, fresh := d.sequence.next(h.sequence, now)
 	if !fresh {
 		return
 	}
+	d.interrupted = d.interrupted || now.Sub(d.heard) >= Gone
 	d.addr, d.heard = from, now
 	d.received++
 	d.missed += missed

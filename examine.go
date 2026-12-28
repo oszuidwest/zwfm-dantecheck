@@ -78,13 +78,13 @@ func examine(ctx context.Context, o options, e examination, show func(examinatio
 		case <-refresh.C:
 		}
 		now := time.Now()
-		s, problem := network.Snapshot()
-		news := log.Add(now, s, problem)
+		s := network.Snapshot()
+		news := log.Add(now, s)
 		due := e.Listened || o.watch && (news || now.Sub(saved) >= saveEvery)
 		if due {
 			facts.Recount(o.adapter.Interface)
 		}
-		facts.Network = check.From(s, problem)
+		facts.Network = check.From(s, s.Problem)
 		e.Results, e.Events, e.Flows = check.Judge(facts), log.Events(), log.Flows()
 		if o.watch || len(e.Events) > 0 { // the verdict counts what happened, also if it is over
 			e.Results = slices.Insert(e.Results, 0, log.Result())
@@ -147,22 +147,22 @@ func save(e examination) error {
 }
 
 func stress(ctx context.Context, network *dante.Network, o options, e *examination, show func(examination)) (err error) {
-	if s, err := network.Snapshot(); err != nil {
-		return fmt.Errorf("cannot run the stress test: %w", err)
-	} else if !s.Up {
-		return errors.New("cannot run the stress test: no recent Dante status messages heard from this PC")
-	} else if len(s.Flows) == 0 {
-		return errors.New("cannot run the stress test: this PC has no audio flows to measure")
+	if s := network.Snapshot(); !s.Up || len(s.Flows) == 0 {
+		return errors.New("cannot run the stress test: " + s.Missing)
 	}
 	dir, err := os.MkdirTemp("", "dantecheck-")
 	if err != nil {
 		return err
 	}
 	defer func() { err = errors.Join(err, os.RemoveAll(dir)) }()
-	l := check.Load{Dir: dir, Pause: o.pause, StopLate: o.stopLate, Read: network.Snapshot, Done: func(p check.PhaseResult) {
-		e.Tested = append(e.Tested, p.Result())
+	load := check.Load{Network: network, Dir: dir, Pause: o.pause, StopLate: o.stopLate}
+	for _, phase := range o.phases {
+		r := load.Run(ctx, phase)
+		e.Tested = append(e.Tested, r)
 		show(*e)
-	}}
-	l.Run(ctx, o.phases)
+		if ctx.Err() != nil || o.stopLate && r.Level == check.Bad {
+			break
+		}
+	}
 	return nil
 }

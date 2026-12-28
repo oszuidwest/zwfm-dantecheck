@@ -58,8 +58,8 @@ func contains(t *testing.T, text string, wanted ...string) {
 func TestPage(t *testing.T) {
 	t.Parallel()
 	o := studio(t)
-	o.phases = []check.Phase{{Name: "Quiet", Length: time.Second}}
-	_, get := browse(t, o)
+	p, get := browse(t, o)
+	p.phases = []check.Phase{{Name: "Quiet", Length: time.Second}}
 
 	_, text := get("/", nil)
 	contains(t, text, "Choose the network adapter", `<option value="`+o.adapter.Name+`"`)
@@ -107,9 +107,7 @@ func TestPageStops(t *testing.T) {
 	_, text = get("/start", url.Values{"adapter": {"does not exist"}})
 	contains(t, text, "The check failed", "does not exist")
 
-	if err := p.start(o.adapter.Name, task{stress: true}); err != nil {
-		t.Fatal(err)
-	}
+	get("/start", url.Values{"adapter": {o.adapter.Name}, "stress": {"yes"}, "off-air": {"yes"}})
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if length := p.latest.Until.Sub(p.latest.Started); length != listenTime {
@@ -125,12 +123,12 @@ func TestPageWatches(t *testing.T) {
 	get("/start", url.Values{"adapter": {o.adapter.Name}, "watch": {"yes"}})
 	var text string
 	for range 100 { // until this PC and its flows are known
-		if _, text = get("/", nil); strings.Contains(text, "MIXER to STUDIO-PC") {
+		if _, text = get("/", nil); strings.Contains(text, "3 flows. Up to") {
 			break
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
-	contains(t, text, "Watching the Dante network", "No late packets reported on flows to or from this PC", `data-busy="2000"`, "Report: "+o.reports)
+	contains(t, text, "Watching the Dante network", "Up to 42% of the latency setting (1.7 ms), 0 new late packets.", `data-busy="2000"`, "Report: "+o.reports)
 	_, text = get("/stop", url.Values{})
 	contains(t, text, "<h2>Watch</h2>", "Measured for", "Start watch")
 	if strings.Contains(text, "<h1>Stopped</h1>") {
@@ -236,12 +234,9 @@ func TestBanner(t *testing.T) {
 		{examination{Done: true, Results: []check.Result{good}, Tested: []check.Result{broken, broken}}, "critical", "Link speed and Link speed"},
 		{examination{Done: true, Results: []check.Result{good, result("Driver", check.Unknown)}}, "", "Unknown: Driver."},
 		{examination{Done: true, Stopped: true, Results: []check.Result{good, slow}}, "", "results so far"},
-		{examination{Done: true, Stopped: true, Watch: true, Results: []check.Result{result("Events", check.Bad), broken}}, "critical", "Fix first: Link speed."},
-		{examination{Done: true, Stopped: true, Watch: true, Results: []check.Result{result("Events", check.Warning), good}}, "warning", "Check: Events."},
-		{examination{Done: true, Events: []check.Event{{}}, Results: []check.Result{result("Events", check.Bad), broken}}, "critical", "Fix first: Link speed."},
-		{examination{Watch: true, Results: []check.Result{slow}}, "", "No audio flows to or from this PC heard yet"},
-		{examination{Watch: true, Results: []check.Result{slow, {Name: "Latency", Flows: []dante.Flow{{}}}}}, "", "No late packets reported on flows to or from this PC"},
-		{examination{Watch: true, Results: []check.Result{broken}}, "critical", "Late packets were reported"},
+		{examination{Done: true, Stopped: true, Watch: true, Results: []check.Result{slow}}, "warning", "Check: Power plan."},
+		{examination{Watch: true, Results: []check.Result{broken}}, "", "Click Stop"},
+		{examination{Watch: true, Results: []check.Result{{Level: check.Bad, Found: "2 late", Flows: []dante.Flow{{}}}}}, "critical", "2 late."},
 	} {
 		c.e.Adapter = "Dante"
 		if b := bannerOf(c.e, "", time.Now()); b.Class != c.class || !strings.Contains(b.Text, c.text) {

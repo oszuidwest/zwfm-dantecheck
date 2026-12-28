@@ -15,21 +15,18 @@ import (
 	"github.com/oszuidwest/zwfm-dantecheck/internal/dante"
 )
 
-// Level is a verdict. The zero value is unknown: what we do not know never turns green.
+// Level is a verdict. A higher one is more serious.
 type Level int
 
-// All verdicts.
+// All verdicts. The zero value is unknown: what we do not know never turns green.
 const (
-	Unknown Level = iota
-	Good
+	Good Level = iota - 1
+	Unknown
 	Warning
 	Bad
 )
 
-func (l Level) String() string { return [...]string{"Unknown", "OK", "Warning", "Problem"}[l] }
-
-// weight puts unknown between good and warning.
-func (l Level) weight() int { return [...]int{1, 0, 2, 3}[l] }
+func (l Level) String() string { return [...]string{"OK", "Unknown", "Warning", "Problem"}[l+1] }
 
 // Result is one row of the report.
 type Result struct {
@@ -49,7 +46,7 @@ func Worst(results []Result) Level {
 	if len(results) == 0 {
 		return Unknown
 	}
-	return slices.MaxFunc(results, func(a, b Result) int { return cmp.Compare(a.Level.weight(), b.Level.weight()) }).Level
+	return slices.MaxFunc(results, func(a, b Result) int { return cmp.Compare(a.Level, b.Level) }).Level
 }
 
 // Write prints the report.
@@ -158,19 +155,11 @@ func (f *Facts) Recount(ifi net.Interface) {
 	if err != nil {
 		return // without the adapter, the last counters still stand
 	}
-	if f.Drops.Known {
-		now.New = f.Drops.Value.New + f.Drops.Value.until(now)
+	if old := f.Drops.Value; f.Drops.Known {
+		before := old.Discards + old.Errors
+		now.New = old.New + max(before, now.Discards+now.Errors) - before // lower after a restart of the adapter
 	}
 	f.Drops = From(now, nil)
-}
-
-// until returns the increase from d to now. A lower count means that the counters started again.
-func (d Drops) until(now Drops) uint64 {
-	before, after := d.Discards+d.Errors, now.Discards+now.Errors
-	if after < before {
-		return after
-	}
-	return after - before
 }
 
 // readAddress looks for other adapters in the same subnet, with all their addresses.
@@ -422,78 +411,69 @@ func judgeDevices(s dante.Snapshot) (Level, string, string) {
 }
 
 // Timing judges new late packets, and how much of the latency setting was used, in percent.
-func Timing(late uint32, share float64) Level {
+func Timing(late uint32, used float64) Level {
 	switch {
-	case late > 0 || share >= 100:
+	case late > 0 || used >= 100:
 		return Bad
-	case share >= 50:
+	case used >= 50:
 		return Warning
 	}
 	return Good
 }
 
-func judgeLatency(s dante.Snapshot) (Level, string, string) {
-	if s.Heard.IsZero() {
-		return Unknown, "No Dante status messages heard from this PC", ""
-	}
-	if !s.Up {
-		return Bad, "No recent Dante status messages heard from this PC", "Restart the service dvs.manager if needed."
-	}
-	if len(s.Flows) == 0 {
-		return Unknown, "No audio flows detected for this PC", ""
-	}
-	var late, total uint32
-	missing := !s.Complete
-	for _, f := range s.Flows {
+func newLate(flows []dante.Flow) (late uint32) {
+	for _, f := range flows {
 		late += f.NewLate
-		if f.Counted {
-			total += f.Late
-		} else {
-			missing = true
-		}
 	}
-	peak, share := highest(s.Flows)
-	found := count(len(s.Flows), "flow", "flows") + ", " + timingText(peak, share, late, missing)
-	if !s.Complete {
-		found += " (some flows from this PC may be missing)"
-	}
-	switch timing := Timing(late, share.Value); {
-	case timing == Bad:
-		return Bad, found, "Late packets were reported or latency reached the limit. Audio may drop out."
-	case timing == Warning:
-		return Warning, found, "At most half of the latency setting is left as headroom."
-	case total > 0:
-		return Warning, found, "The counters show " + count(int(total), "late packet", "late packets") + ". Click Start watch, or use --duration 5h, to see if the number rises."
-	case !share.Known:
-		return Unknown, found, share.Why
-	case missing:
-		return Unknown, found, ""
-	}
-	return Good, found, ""
+	return late
 }
 
-// highest returns the latency of the flow with the least headroom, and its share of the latency
-// setting, in percent. If a setting is not known, it returns the highest latency of all.
-func highest(flows []dante.Flow) (peak time.Duration, share Fact[float64]) {
-	var absolute time.Duration
-	unknown := false
-	for _, f := range flows {
-		absolute = max(absolute, f.Peak)
-		if f.Limit == 0 {
-			unknown = unknown || f.Peak > 0
-		} else if part := 100 * float64(f.Peak) / float64(f.Limit); part > share.Value {
-			peak, share.Value = f.Peak, part
+// judgeFlows judges the flows of this PC. If something is missing, problems still count, but
+// the verdict is never good.
+func judgeFlows(s dante.Snapshot) (level Level, found, advice string) {
+	var worst dante.Flow
+	for _, f := range s.Flows {
+		if f.Used() > worst.Used() || worst.Used() == 0 && f.Peak > worst.Peak {
+			worst = f
 		}
 	}
+	late := newLate(s.Flows)
 	switch {
-	case absolute == 0:
-		share.Why = "No latency measured yet."
-	case unknown:
-		peak, share.Why = absolute, "The latency setting could not be read."
+	case worst.Used() > 0: // rounded down, so the number fits the color
+		found = fmt.Sprintf("Up to %d%% of the latency setting (%s)", int(worst.Used()), Milliseconds(worst.Peak))
+	case worst.Peak > 0:
+		found = "Peak latency " + Milliseconds(worst.Peak)
 	default:
-		share.Known = true
+		found = "Latency unknown"
 	}
-	return peak, share
+	found += ", " + count(int(late), "new late packet", "new late packets")
+	switch level = Timing(late, worst.Used()); {
+	case level == Bad:
+		advice = "Late packets were reported or latency reached the limit. Audio may drop out."
+	case level == Warning:
+		advice = "At most half of the latency setting is left as headroom."
+	case s.Missing != "":
+		level, advice = Unknown, s.Missing+"."
+	}
+	return level, found, advice
+}
+
+func judgeLatency(s dante.Snapshot) (Level, string, string) {
+	switch {
+	case !s.Heard.IsZero() && !s.Up:
+		return Bad, s.Missing, "Restart the service dvs.manager if needed."
+	case len(s.Flows) == 0:
+		return Unknown, s.Missing, ""
+	}
+	level, found, advice := judgeFlows(s)
+	var earlier uint32
+	for _, f := range s.Flows {
+		earlier += f.Late
+	}
+	if level < Warning && earlier > 0 {
+		level, advice = Warning, "The counters show "+count(int(earlier), "late packet", "late packets")+". Click Start watch, or use --duration 5h, to see if the number rises."
+	}
+	return level, count(len(s.Flows), "flow", "flows") + ". " + found, advice
 }
 
 // Milliseconds writes a short time, such as "2.1 ms".
@@ -504,23 +484,6 @@ func Milliseconds(d time.Duration) string {
 // Duration writes a long time, such as "1 h 30 min".
 func Duration(d time.Duration) string {
 	return strings.NewReplacer("h0m0s", " h", "m0s", " min", "h", " h ", "m", " min ", "s", " s").Replace(d.Round(time.Second).String())
-}
-
-func timingText(peak time.Duration, share Fact[float64], late uint32, missing bool) string {
-	text := "peak latency unknown"
-	if share.Known {
-		text = fmt.Sprintf("up to %d%% of the latency setting (%s)", int(share.Value), Milliseconds(peak)) // rounded down, so the number fits the color
-	} else if peak > 0 {
-		text = "peak latency " + Milliseconds(peak)
-	}
-	if missing && late == 0 {
-		return text + ", new late packets unknown"
-	}
-	news := count(int(late), "new late packet", "new late packets")
-	if missing {
-		news = "at least " + news
-	}
-	return text + ", " + news
 }
 
 func count(n int, one, more string) string {

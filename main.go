@@ -49,15 +49,15 @@ func command(ctx context.Context, args []string, out io.Writer) error {
 		return fmt.Errorf("unknown argument %q", fs.Arg(0))
 	}
 	o := options{groups: dante.StandardGroups(), duration: *duration, pause: 5 * time.Second, reports: reportsDir()}
-	if *load || !*text { // in the window, the stress test only starts after a click
-		o.phases = check.Phases()
-	}
 	if !*text {
 		err := serve(ctx, o, *name)
 		if err != nil {
 			alert("dantecheck cannot start: " + err.Error())
 		}
 		return err
+	}
+	if *load {
+		o.phases = check.Phases()
 	}
 	all, err := adapters()
 	if err != nil {
