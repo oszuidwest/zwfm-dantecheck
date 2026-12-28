@@ -104,7 +104,7 @@ type Speed struct {
 // Setting is a setting of the network adapter, named as on its Advanced tab.
 type Setting struct{ Name, Value string }
 
-// Drops are the counters of the network adapter since startup.
+// Drops are the counters of the network adapter since it started.
 type Drops struct {
 	Discards, Errors uint64
 	New              uint64 // since we listen
@@ -304,10 +304,10 @@ func judgeAdapter(f Facts) []Result {
 			}),
 		judge("Packet errors", "Counts packets that this adapter discarded or that had errors, sent and received.",
 			f.Drops, func(d Drops) (Level, string, string) {
-				found := fmt.Sprintf("%d discarded, %d with errors since startup", d.Discards, d.Errors)
+				found := fmt.Sprintf("%d discarded, %d with errors since the adapter started", d.Discards, d.Errors)
 				switch {
 				case d.New > 0:
-					return Warning, fmt.Sprintf("%s, %d of them during this check", found, d.New),
+					return Warning, fmt.Sprintf("%s, %d during this check", found, d.New),
 						"Check the cable, the switch port and the driver. If packets are discarded, a higher Receive Buffers value can help."
 				case d.Discards+d.Errors > 0:
 					return Warning, found, "Run the check again later to see if these counts rise."

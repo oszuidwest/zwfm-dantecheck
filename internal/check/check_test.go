@@ -93,7 +93,7 @@ func TestJudge(t *testing.T) {
 		{"no known options", func(f *Facts) { f.Savings.Value = nil }, "Power-saving options", Unknown, "No known"},
 		{"adapter may turn off", func(f *Facts) { f.PowerOff.Value = true }, "Power Management", Warning, "can turn off"},
 		{"discarded packets", func(f *Facts) { f.Drops.Value.Discards = 3 }, "Packet errors", Warning, "3 discarded"},
-		{"counters rise", func(f *Facts) { f.Drops.Value = Drops{Discards: 5, New: 2} }, "Packet errors", Warning, "2 of them"},
+		{"counters rise", func(f *Facts) { f.Drops.Value = Drops{Discards: 5, New: 2} }, "Packet errors", Warning, "2 during this check"},
 		{"economical plan", func(f *Facts) { f.Plan.Value.Minimum = 5 }, "Power plan", Warning, "5%"},
 		{"goes to sleep", func(f *Facts) { f.Sleep.Value.Standby = 30 * time.Minute }, "Sleep", Warning, "Sleep after 30 min"},
 		{"hibernates", func(f *Facts) { f.Sleep.Value.Hibernate = 3 * time.Hour }, "Sleep", Warning, "Hibernate after 3 h"},
