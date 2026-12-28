@@ -71,7 +71,7 @@ func examine(ctx context.Context, o options, e examination, show func(examinatio
 	for !e.Listened {
 		select {
 		case <-timeUp.Done():
-			e.Listened = true
+			e.Listened, e.Planned = true, o.phases
 		case <-refresh.C:
 		}
 		now := time.Now()
@@ -105,7 +105,7 @@ func examine(ctx context.Context, o options, e examination, show func(examinatio
 // begin returns the state of a check that just starts.
 func begin(o options) examination {
 	now := time.Now()
-	e := examination{Adapter: o.adapter.Name, Started: now, Until: now.Add(o.duration), Planned: o.phases, Watch: o.watch}
+	e := examination{Adapter: o.adapter.Name, Started: now, Until: now.Add(o.duration), Watch: o.watch}
 	if o.watch {
 		e.Report = filepath.Join(o.reports, "watch-"+now.Format("20060102-150405")+".txt")
 	}
