@@ -30,7 +30,7 @@ type window struct {
 	view    view
 	picked  string // name of the row that the user selected
 	filling bool   // the program changes the list, not the user
-	shown   string // name of the row in detail
+	shown   row    // the row in detail
 
 	main               *ui.Main
 	adapters           *ui.ComboBox
@@ -70,34 +70,48 @@ func (w *window) build() {
 	// Sizes are for a display without scaling. A small screen gets a shorter list.
 	width := min(ui.DpiX(900), int(win.GetSystemMetrics(co.SM_CXSCREEN)))
 	height := min(ui.DpiY(760), int(win.GetSystemMetrics(co.SM_CYSCREEN))*85/100)
-	x, y := ui.DpiX, ui.DpiY
-	inside := width - x(32)
-
 	pc, _ := os.Hostname()
 	w.main = ui.NewMain(ui.OptsMain().Title("dantecheck - "+pc).ClassIconId(1).Center(true).Size(width, height).
 		Style(co.WS_OVERLAPPEDWINDOW | co.WS_CLIPCHILDREN | co.WS_VISIBLE))
-	ui.NewStatic(w.main, ui.OptsStatic().Text("Network &adapter").Position(x(16), y(19)))
-	buttons := width - x(3*118+8)
-	w.adapters = ui.NewComboBox(w.main, ui.OptsComboBox().Position(x(120), y(15)).Width(buttons-x(120+12)).Layout(ui.LAY_RESIZE_HOLD))
-	button := func(text string, place int) *ui.Button {
-		return ui.NewButton(w.main, ui.OptsButton().Text(text).
-			Position(buttons+x(118)*place, y(14)).Width(x(110)).Height(y(26)).Layout(ui.LAY_MOVE_HOLD))
-	}
-	w.run, w.watch, w.stress = button("&Run check", 0), button("&Watch...", 1), button("&Stress test...", 2)
-	w.banner = ui.NewStatic(w.main, ui.OptsStatic().CtrlStyle(co.SS_OWNERDRAW).
-		Position(x(16), y(52)).Size(inside, y(92)).Layout(ui.LAY_RESIZE_HOLD))
-	w.progress = ui.NewProgressBar(w.main, ui.OptsProgressBar().
-		Position(x(16), y(148)).Size(inside, y(6)).Layout(ui.LAY_RESIZE_HOLD))
+	ui.NewStatic(w.main, ui.OptsStatic().Text("Network &adapter").Position(ui.Dpi(16, 19)))
+	w.adapters = ui.NewComboBox(w.main, ui.OptsComboBox())
+	w.run = ui.NewButton(w.main, ui.OptsButton().Text("&Run check"))
+	w.watch = ui.NewButton(w.main, ui.OptsButton().Text("&Watch..."))
+	w.stress = ui.NewButton(w.main, ui.OptsButton().Text("&Stress test..."))
+	w.banner = ui.NewStatic(w.main, ui.OptsStatic().CtrlStyle(co.SS_OWNERDRAW))
+	w.progress = ui.NewProgressBar(w.main, ui.OptsProgressBar())
 	w.rows = ui.NewListView(w.main, ui.OptsListView().
 		CtrlStyle(co.LVS_REPORT|co.LVS_NOSORTHEADER|co.LVS_SINGLESEL|co.LVS_SHOWSELALWAYS).
 		CtrlExStyle(co.LVS_EX_FULLROWSELECT|co.LVS_EX_DOUBLEBUFFER).
-		Column("Verdict", x(90)).Column("Check", x(200)).Column("Result", x(500)).
-		Position(x(16), y(160)).Size(inside, height-y(160+8+136+8+24)).Layout(ui.LAY_RESIZE_RESIZE))
+		Column("Verdict", ui.DpiX(90)).Column("Check", ui.DpiX(200)).Column("Result", ui.DpiX(500)))
 	w.detail = ui.NewEdit(w.main, ui.OptsEdit().
 		CtrlStyle(co.ES_MULTILINE|co.ES_READONLY|co.ES_AUTOVSCROLL).
-		WndStyle(co.WS_CHILD|co.WS_VISIBLE|co.WS_TABSTOP|co.WS_VSCROLL).
-		Position(x(16), height-y(136+8+24)).Width(inside).Height(y(136)).Layout(ui.LAY_RESIZE_MOVE))
-	w.status = ui.NewStatusBar(w.main, ui.OptsStatusBar().FlexPart(1, "").FixedPart(x(170), "Version "+Version))
+		WndStyle(co.WS_CHILD|co.WS_VISIBLE|co.WS_TABSTOP|co.WS_VSCROLL))
+	w.status = ui.NewStatusBar(w.main, ui.OptsStatusBar().FlexPart(1, "").FixedPart(ui.DpiX(170), "Version "+Version))
+}
+
+// arrange puts the controls in a window of this size. The layouts of windigo do not come back
+// when the window returns to its first size, for example after maximizing.
+func (w *window) arrange(size win.SIZE) {
+	x, y, width, height := ui.DpiX, ui.DpiY, int(size.Cx), int(size.Cy)
+	place := func(control interface{ Hwnd() win.HWND }, left, top, right, bottom int) {
+		_ = control.Hwnd().SetWindowPos(0, win.POINT{X: int32(left), Y: int32(top)},
+			win.SIZE{Cx: int32(right - left), Cy: int32(bottom - top)}, co.SWP_NOZORDER|co.SWP_NOACTIVATE)
+	}
+	left, right := x(16), width-x(16)
+	buttons := right - x(3*110+2*8)
+	place(w.adapters, x(120), y(15), buttons-x(12), y(41))
+	for i, button := range []*ui.Button{w.run, w.watch, w.stress} {
+		start := buttons + x(118)*i
+		place(button, start, y(14), start+x(110), y(40))
+	}
+	detail := height - y(136+8+24) // the status bar is below it
+	place(w.banner, left, y(52), right, y(144))
+	place(w.progress, left, y(148), right, y(154))
+	place(w.rows, left, y(160), right, detail-y(8))
+	place(w.detail, left, detail, right, detail+y(136))
+	w.rows.LastCol().SetWidthToFill()
+	_ = w.banner.Hwnd().InvalidateRect(nil, true) // the text can wrap in another place
 }
 
 // handle connects the controls to the session.
@@ -117,7 +131,11 @@ func (w *window) handle() {
 	w.main.On().WmGetMinMaxInfo(func(p ui.WmGetMinMaxInfo) {
 		p.Info().PtMinTrackSize = win.POINT{X: int32(ui.DpiX(720)), Y: int32(ui.DpiY(500))}
 	})
-	w.main.On().WmSize(func(ui.WmSize) { w.rows.LastCol().SetWidthToFill() })
+	w.main.On().WmSize(func(p ui.WmSize) {
+		if p.Request() != co.SIZE_REQ_MINIMIZED {
+			w.arrange(p.ClientAreaSize())
+		}
+	})
 	w.main.On().WmDrawItem(func(p ui.WmDrawItem) { w.drawBanner(p.DrawItemStruct()) })
 
 	w.adapters.On().CbnDropDown(w.refresh) // adapters come and go
@@ -230,8 +248,8 @@ func (w *window) refresh() {
 		_ = w.banner.Hwnd().SetWindowText(now.Banner.Title + ". " + now.Banner.Text) // for screen readers
 		_ = w.banner.Hwnd().InvalidateRect(nil, true)
 		w.progress.SetRange(0, now.Banner.Max).SetPos(now.Banner.Now)
+		w.progress.Hwnd().ShowWindow(map[bool]co.SW{true: co.SW_SHOWNA, false: co.SW_HIDE}[now.Banner.Max > 0])
 	}
-	w.progress.Hwnd().ShowWindow(map[bool]co.SW{true: co.SW_SHOWNA, false: co.SW_HIDE}[now.Banner.Max > 0])
 	if now.Status != was.Status {
 		w.status.Part(0).SetText(now.Status)
 	}
@@ -268,14 +286,14 @@ func (w *window) fill(was, now []row) {
 
 // explain shows everything about a row below the list.
 func (w *window) explain(r row) {
-	if text := strings.ReplaceAll(r.Detail, "\n", "\r\n"); w.detail.Text() != text {
+	if r.Detail != w.shown.Detail {
 		line, _ := w.detail.Hwnd().SendMessage(co.EM_GETFIRSTVISIBLELINE, 0, 0)
-		w.detail.SetText(text) // this scrolls to the top
-		if r.Name == w.shown {
+		w.detail.SetText(strings.ReplaceAll(r.Detail, "\n", "\r\n")) // this scrolls to the top
+		if r.Name == w.shown.Name {
 			_, _ = w.detail.Hwnd().SendMessage(co.EM_LINESCROLL, 0, win.LPARAM(line))
 		}
 	}
-	w.shown = r.Name
+	w.shown = r
 }
 
 var (

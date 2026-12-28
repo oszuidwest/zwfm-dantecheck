@@ -163,9 +163,8 @@ func TestSessionCannotSave(t *testing.T) {
 	}
 	s := open(t, o)
 	start(t, s, o.forWatch())
-	time.Sleep(3 * refreshEvery)
-	s.halt()
-	contains(t, text(s.view(time.Now())), "Cannot save the report: ", "Measured for")
+	v := wait(t, s, func(v view) bool { return strings.HasPrefix(v.Status, "Cannot save the report: ") })
+	contains(t, text(v), "Measured for")
 }
 
 // The results must never seem to be about another adapter.

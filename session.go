@@ -284,29 +284,30 @@ func verdictOf(e examination) banner {
 	late, names, causes := false, map[check.Level][]string{}, map[check.Level][]string{}
 	for _, r := range all {
 		names[r.Level] = append(names[r.Level], r.Name)
-		if late = late || r.Symptom && r.Level == check.Bad; !r.Symptom {
+		if r.Symptom {
+			late = late || r.Level == check.Bad
+		} else {
 			causes[r.Level] = append(causes[r.Level], r.Name)
 		}
 	}
 	toFix := slices.Concat(causes[check.Bad], causes[check.Warning])
 	first := "Fix first: " + strings.Join(toFix, ", ") + "."
-	b := banner{Level: check.Good, Title: "All checks OK", Text: "No problems found."}
-	worst := check.Worst(all)
+	b := banner{Level: check.Worst(all), Title: "All checks OK", Text: "No problems found."}
 	switch {
 	case late && len(toFix) > 0:
-		b.Level, b.Title, b.Text = check.Bad, "Latency too high", first+" Then test again."
+		b.Title, b.Text = "Latency too high", first+" Then test again."
 	case late:
-		b.Level, b.Title, b.Text = check.Bad, "Latency too high", "No other check shows a cause. Compare the times in a watch report with Event Viewer (eventvwr.msc)."
-	case worst == check.Bad:
-		b.Level, b.Title, b.Text = check.Bad, "Problems found", first
-	case worst == check.Warning:
-		b.Level, b.Title, b.Text = check.Warning, "Warnings found", "Look at: "+strings.Join(names[check.Warning], ", ")+"."
-	case worst == check.Unknown:
-		b.Level, b.Title, b.Text = check.Unknown, "Some results are unknown", fmt.Sprintf("Unknown: %d. The rest is OK.", len(names[check.Unknown]))
+		b.Title, b.Text = "Latency too high", "No other check shows a cause. Compare the times in a watch report with Event Viewer (eventvwr.msc)."
+	case b.Level == check.Bad:
+		b.Title, b.Text = "Problems found", first
+	case b.Level == check.Warning:
+		b.Title, b.Text = "Warnings found", "Look at: "+strings.Join(names[check.Warning], ", ")+"."
+	case b.Level == check.Unknown:
+		b.Title, b.Text = "Some results are unknown", fmt.Sprintf("Unknown: %d. The rest is OK.", len(names[check.Unknown]))
 	}
 	if e.Stopped && !e.Watch { // a watch always ends this way
 		b.Text = "These are the results so far. " + b.Text
-		if worst < check.Warning {
+		if b.Level < check.Warning {
 			b.Level, b.Title = check.Unknown, "Stopped"
 		}
 	}

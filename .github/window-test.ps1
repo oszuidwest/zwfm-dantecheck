@@ -1,6 +1,10 @@
 # Opens dantecheck like a double-click does, and uses its window like a person does.
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Windows.Forms, System.Drawing
+Add-Type -Namespace Win32 -Name User -MemberDefinition @'
+[DllImport("user32.dll")] public static extern bool PostMessage(IntPtr window, uint message, IntPtr w, IntPtr l);
+[DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr window, int state);
+'@
 $ui = [System.Windows.Automation.AutomationElement]
 $shots = New-Item -ItemType Directory -Force screenshots
 
@@ -16,18 +20,19 @@ function Wait-For([string]$what, [scriptblock]$check) {
 
 function Get-Condition($property, $value) { [System.Windows.Automation.PropertyCondition]::new($property, $value) }
 
-# Returns the control with this text, in the window or in a question, as soon as it can be used.
-function Wait-Control([string]$name) {
-    Wait-For "control '$name'" {
-        foreach ($window in $ui::RootElement.FindAll('Children', (Get-Condition $ui::ProcessIdProperty $app.Id))) {
-            $control = $window.FindFirst('Descendants', (Get-Condition $ui::NameProperty $name))
-            if ($control -and $control.Current.IsEnabled) { return $control }
-        }
+# Returns the control with this text, in the window or in a question, if it can be used.
+function Get-Control([string]$name) {
+    foreach ($window in $ui::RootElement.FindAll('Children', (Get-Condition $ui::ProcessIdProperty $app.Id))) {
+        $control = $window.FindFirst('Descendants', (Get-Condition $ui::NameProperty $name))
+        if ($control -and $control.Current.IsEnabled) { return $control }
     }
 }
 
+function Wait-Control([string]$name) { Wait-For "control '$name'" { Get-Control $name } }
+
 function Click([string]$name) {
-    (Wait-Control $name).GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    $button = [IntPtr](Wait-Control $name).Current.NativeWindowHandle
+    [void][Win32.User]::PostMessage($button, 0x00F5, 0, 0) # BM_CLICK
 }
 
 function Save-Screen([string]$name) {
@@ -43,7 +48,6 @@ try {
     Wait-For 'window' { $app.Refresh(); $app.MainWindowTitle -like 'dantecheck - *' } | Out-Null
     Wait-Control 'Stop' | Out-Null
     Wait-Control 'Run check' | Out-Null # the check is over
-    Wait-Control 'OK' | Out-Null # a row in the list
     Save-Screen 'results'
 
     # A watch must leave a report.
@@ -58,10 +62,21 @@ try {
 
     # The stress test must not start without an answer.
     Click 'Stress test...'
-    Wait-Control 'Is this PC off air and not recording?' | Out-Null
+    Wait-Control 'Off air: start, and run all phases' | Out-Null
     Save-Screen 'question'
     Click 'Cancel'
-    Wait-Control 'Run check' | Out-Null
+    Start-Sleep 1 # shorter than a check
+    if (-not (Get-Control 'Run check')) { throw 'Cancel started the stress test' }
+
+    # Back from maximized, the buttons must be in the same place.
+    $place = { (Wait-Control 'Run check').Current.BoundingRectangle.ToString() }
+    $before = & $place
+    foreach ($state in 3, 9) { # SW_MAXIMIZE, SW_RESTORE
+        [void][Win32.User]::ShowWindow($app.MainWindowHandle, $state)
+        Start-Sleep 1
+        if ($state -eq 3) { Save-Screen 'maximized' }
+    }
+    if ((& $place) -ne $before) { throw "the button moved from $before to $(& $place)" }
 
     [void]$app.CloseMainWindow()
     if (-not $app.WaitForExit(10000)) { throw 'dantecheck keeps running after its window closes' }

@@ -29,7 +29,7 @@ The report is saved in `C:\ProgramData\dantecheck`, so it survives a restart. da
 
 ### Stress test
 
-**Never run the stress test while on air or recording.** It loads the processor, memory and disk for about 5 minutes, and checks for late packets. Audio may drop out. It covers full load, short bursts, memory, disk and starting programs. In the window, it starts only after you confirm that the PC is off air, and by default it stops at the first late packet to or from the PC.
+**Never run the stress test while on air or recording.** It loads the processor, memory and disk for about 5 minutes, and checks for late packets. Audio may drop out. It covers full load, short bursts, memory, disk and starting programs. In the window, it starts only after you confirm that the PC is off air. There you also choose whether it stops at the first late packet to or from the PC.
 
 ### Command line
 
