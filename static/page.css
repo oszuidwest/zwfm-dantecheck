@@ -29,8 +29,8 @@ h2 { font-size: 19px; margin: 32px 0 4px; }
 .conclusion h1 { margin: 0; font-size: 28px; }
 .conclusion p { margin: 6px 0 0; }
 .conclusion .when { font-size: 14px; }
-.other, body:has(option[selected]:not(:checked)) :is(#verdict, #list, #more) { display: none; }
-body:has(option[selected]:not(:checked)) .other { display: block; }
+#other, body:has(option[selected]:not(:checked)) :is(#verdict, #list, #more) { display: none; }
+body:has(option[selected]:not(:checked)) #other { display: block; }
 .conclusion.ok { background: #006c10; }
 .conclusion.warning { background: #fbb315; color: #191919; }
 .conclusion.critical { background: #b52526; }
