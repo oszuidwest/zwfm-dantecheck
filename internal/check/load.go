@@ -166,7 +166,7 @@ func (l Load) burden(ctx context.Context, p Phase) error {
 	return failed
 }
 
-func (l Load) work(ctx context.Context, p Phase, nr int, begin time.Time) error {
+func (l Load) work(ctx context.Context, p Phase, nr int, begin time.Time) (err error) {
 	var from, to, block []byte
 	switch {
 	case nr < p.writers:
@@ -176,27 +176,23 @@ func (l Load) work(ctx context.Context, p Phase, nr int, begin time.Time) error 
 		from, to = make([]byte, p.memory), make([]byte, p.memory)
 	}
 	x := 1.0
-	for ctx.Err() == nil {
+	for err == nil && ctx.Err() == nil {
 		since := time.Since(begin)
 		switch {
 		case block != nil: // the disk gets no rest: the bursts are for the processor
-			if err := writeAndRead(ctx, filepath.Join(l.Dir, fmt.Sprintf("dantecheck-%d.tmp", nr)), block); err != nil {
-				return err
-			}
+			err = writeAndRead(ctx, filepath.Join(l.Dir, fmt.Sprintf("dantecheck-%d.tmp", nr)), block)
 		case p.off > 0 && since%(p.on+p.off) >= p.on:
 			dante.Sleep(ctx, p.on+p.off-since%(p.on+p.off))
 		case from != nil:
 			copy(to, from)
 		case p.programs:
-			if err := runProgram(ctx); err != nil {
-				return err
-			}
+			err = runProgram(ctx)
 		default:
 			x = calculate(x)
 		}
 	}
 	runtime.KeepAlive(x)
-	return nil
+	return err
 }
 
 func calculate(x float64) float64 {

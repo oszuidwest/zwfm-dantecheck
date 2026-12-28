@@ -130,13 +130,17 @@ func TestRestart(t *testing.T) {
 	if s := n.snapshot(now); s.Flows[0].Peak != time.Millisecond || s.Flows[0].NewLate != 1 || n.devices[pcID].interrupted {
 		t.Errorf("after the restart: %+v", s)
 	}
-	n.devices[pcID].flows[0].lateAt = start // no count for a while, and then it comes back
-	if n.hear(now.Add(lateStale-Gone), pcID, 6, 0, 0); !n.devices[pcID].interrupted {
+	n.receive(now.Add(10*time.Second), mixerAddr, &heartbeat{id: pcID, sequence: 6}) // no count for a while
+	n.receive(now.Add(19*time.Second), mixerAddr, &heartbeat{id: pcID, sequence: 7})
+	now = now.Add(22 * time.Second)
+	if n.hear(now, pcID, 8, 0, 0); !n.devices[pcID].interrupted {
 		t.Error("the missing count is forgotten")
 	}
 	n.Restart()
-	if n.fail(errors.New("adapter gone")); !n.devices[pcID].interrupted {
-		t.Error("the failure will be forgotten when listening works again")
+	n.hear(now, pcID, 9, time.Millisecond, 2)
+	n.fail(errors.New("adapter gone"))
+	if f := n.snapshot(now).Flows[0]; f.Peak != time.Millisecond || f.NewLate != 2 || f.Counted {
+		t.Errorf("listening failed after a late packet: %+v", f)
 	}
 	n.Restart()
 	if n.problem = nil; !n.devices[pcID].interrupted {
