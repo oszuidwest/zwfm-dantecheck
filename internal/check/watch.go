@@ -80,7 +80,7 @@ func (w *Watch) Add(now time.Time, s dante.Snapshot, err error) bool {
 	if step > maxGap || err != nil {
 		w.missed += step
 		for key, e := range w.latest {
-			if key != "listen" && e.End.IsZero() {
+			if e.End.IsZero() && (step > maxGap || key != "listen") {
 				e.End = w.last // what happens while we cannot hear it is not known
 			}
 		}
@@ -127,11 +127,13 @@ func (w *Watch) addLate(now time.Time, f dante.Flow, level Level, prefix string)
 	key := "late " + f.Key
 	e := Event{Time: now, End: now, Level: level, Text: prefix + f.Name(), Late: added, Peak: f.Latency}
 	if last := w.latest[key]; last != nil {
-		if now.Sub(last.End) < sameIncident {
-			if f.Sender != dante.UnknownSender { // at first the name is not known yet
-				last.Level, last.Text = e.Level, e.Text
-				w.raise(e.Level)
-			}
+		recent := now.Sub(last.End) < sameIncident
+		// At first the name is not known yet. Later, another device can use the same flow number.
+		if f.Sender != dante.UnknownSender && (recent || strings.Contains(last.Text, dante.UnknownSender)) {
+			last.Level, last.Text = e.Level, e.Text
+			w.raise(e.Level)
+		}
+		if recent {
 			if added > 0 {
 				last.End, last.Late, last.Peak = now, last.Late+added, max(last.Peak, e.Peak)
 			}

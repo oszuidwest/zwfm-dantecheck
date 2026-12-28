@@ -82,6 +82,16 @@ func TestWatchGaps(t *testing.T) {
 	}
 }
 
+func TestWatchErrorBeforeSleep(t *testing.T) {
+	t.Parallel()
+	w, run := overnight()
+	run(5*time.Second, dante.Snapshot{}, errors.New("adapter gone"))
+	w.Add(watchFrom.Add(time.Hour), sending(0), nil)
+	if got := texts(w); !strings.Contains(got, "Adapter gone, for 4 s\n") {
+		t.Error("sleep counts as a listening error:", got)
+	}
+}
+
 func TestWatchSilence(t *testing.T) {
 	t.Parallel()
 	w, run := overnight()
@@ -123,15 +133,21 @@ func TestWatchLearnsNames(t *testing.T) {
 	late := sending(3).Flows[0]
 	late.Sender = dante.UnknownSender
 	run(time.Second, dante.Snapshot{Others: []dante.Flow{late}}, nil)
+	run(2*time.Minute, dante.Snapshot{Others: []dante.Flow{late}}, nil)
 	late.Sender = "PC"
-	run(5*time.Second, dante.Snapshot{Flows: []dante.Flow{late}}, nil)
+	run(3*time.Minute, dante.Snapshot{Flows: []dante.Flow{late}}, nil)
 	if got := texts(w); got != "28 Dec 22:00:01  PC to Mixer, flow 2: 3 late packets, latency up to 2.0 ms" || w.Result().Level != Bad {
 		t.Error(got, w.Result())
 	}
 	late.Sender = dante.UnknownSender // no answer for a moment
-	run(6*time.Second, dante.Snapshot{Others: []dante.Flow{late}}, nil)
+	run(4*time.Minute, dante.Snapshot{Others: []dante.Flow{late}}, nil)
 	if got := texts(w); !strings.Contains(got, "  PC to Mixer") {
 		t.Error("the name is forgotten:", got)
+	}
+	late.Sender = "Player" // a new subscription
+	run(5*time.Minute, dante.Snapshot{Others: []dante.Flow{late}}, nil)
+	if got := texts(w); !strings.Contains(got, "  PC to Mixer") {
+		t.Error("the old event got a new name:", got)
 	}
 }
 
