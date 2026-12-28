@@ -230,7 +230,8 @@ func (p *page) view(all []dante.Adapter, now time.Time) pageView {
 			shown.Class, shown.Says, shown.Advice = "wait", "in progress", ""
 		}
 		if i == 0 {
-			shown.Events = newest(e.Events)
+			shown.Events = slices.Clone(e.Events[max(0, len(e.Events)-20):]) // the report has more
+			slices.Reverse(shown.Events)
 		}
 		if e.Watch && i == 0 {
 			shown.Note = "Report: " + e.Report
@@ -266,13 +267,6 @@ func stressRows(e examination) []row {
 	return rows
 }
 
-// newest returns the last events, newest first. The report has more of them.
-func newest(events []check.Event) []check.Event {
-	last := slices.Clone(events[max(0, len(events)-20):])
-	slices.Reverse(last)
-	return last
-}
-
 var classes = map[check.Level]string{check.Good: "ok", check.Warning: "warning", check.Bad: "critical", check.Unknown: "unknown"}
 
 func rowOf(r check.Result) row {
@@ -285,14 +279,10 @@ func metersOf(flows []dante.Flow) []meter {
 		if f.Used() == 0 {
 			continue
 		}
-		level := check.Timing(f.NewLate, f.Used())
-		if level == check.Good && !f.Counted {
-			level = check.Unknown
-		}
 		all = append(all, meter{
 			Name:    f.Sender + " to " + f.Receiver,
 			Text:    check.Milliseconds(f.Peak) + " of " + check.Milliseconds(f.Limit),
-			Percent: int(min(100, f.Used())), Class: classes[level],
+			Percent: int(min(100, f.Used())), Class: classes[check.Timing(f.NewLate, f.Used(), f.Counted)],
 		})
 	}
 	return all

@@ -82,10 +82,15 @@ func TestMissing(t *testing.T) {
 		{"counter", func(n *Network) { n.devices[mixerID].flows[0].lateAt = start.Add(-20 * time.Second) }, "count of late packets for pc to MIXER", 2},
 		{"latency", func(n *Network) { n.devices[mixerID].flows[0].peak = 0 }, "No latency measured for pc to MIXER", 2},
 		{"latency, but it was late", func(n *Network) { n.devices[pcID].flows = []flow{{newLate: 3, lateAt: start}} }, "No latency measured for MIXER to PC", 2},
-		{"latency setting", func(n *Network) { n.devices[mixerID].setup.flows = []rxFlow{{1, 0, []int{1}}} }, "latency setting could not be read for pc to MIXER", 2},
+		{"latency setting", func(n *Network) { n.devices[mixerID].setup.flows = []rxFlow{{1, 0, []int{1}}} }, "latency setting could not be read for pc to MIXER, flow 1, with a peak latency of 1ms", 2},
 		{"name of this PC", func(n *Network) { delete(n.announced, "pc") }, "Some flows", 1},
 		{"subscriptions", func(n *Network) { n.devices[mixerID].setup = nil }, "Some flows", 1},
 		{"flow of a subscription", func(n *Network) { n.devices[mixerID].setup.flows = nil }, "Some flows", 1},
+		{"flow that was there before", func(n *Network) {
+			n.devices[mixerID].setup.flows = nil
+			n.Restart()
+			n.hear(start, pcID, 2, ms, 0)
+		}, "Some flows", 1},
 		{"audio", func(n *Network) { n.devices[pcID].flows, n.devices[mixerID].flows = nil, nil }, "No audio flows", 0},
 		{"subscription to this PC", func(n *Network) { n.devices[mixerID].setup = &setup{senders: []string{"PLAYER"}} }, "", 1},
 	} {

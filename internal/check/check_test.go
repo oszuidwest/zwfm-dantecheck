@@ -68,8 +68,8 @@ func TestJudgeUnknownIsNeverGood(t *testing.T) {
 }
 
 func TestJudge(t *testing.T) {
-	flows := func(all ...dante.Flow) func(*Facts) {
-		return func(f *Facts) { f.Network.Value.Flows = all }
+	flows := func(missing string, all ...dante.Flow) func(*Facts) {
+		return func(f *Facts) { f.Network.Value.Flows, f.Network.Value.Missing = all, missing }
 	}
 	const ms = time.Millisecond
 	for _, c := range []struct {
@@ -113,24 +113,19 @@ func TestJudge(t *testing.T) {
 
 		{"PC without Dante", func(f *Facts) { f.Network.Value = dante.Snapshot{Missing: "Not heard"} }, "Latency", Unknown, "Not heard"},
 		{"Dante on this PC is gone", func(f *Facts) { f.Network.Value.Up, f.Network.Value.Missing = false, "Gone" }, "Latency", Bad, "Gone"},
-		{"no latency", func(f *Facts) { f.Network.Value.Flows, f.Network.Value.Missing = []dante.Flow{{}}, "Latency" }, "Latency", Unknown, "Latency unknown"},
-		{"setting unknown", func(f *Facts) {
-			f.Network.Value.Flows, f.Network.Value.Missing = []dante.Flow{{Peak: 2 * ms}, {Peak: ms}}, "Setting"
-		}, "Latency", Unknown, "Peak latency 2.0 ms"},
-		{"something is missing", func(f *Facts) { f.Network.Value.Missing = "Something" }, "Latency", Unknown, "0 new late"},
-		{"something is missing, but late", func(f *Facts) { f.Network.Value.Missing, f.Network.Value.Flows[0].NewLate = "Something", 1 }, "Latency", Bad, "1 new late"},
-		{"the flow with the least headroom", flows(measured(4*ms, 0, 0), dante.Flow{Peak: 3 * ms, Limit: 6 * ms}, dante.Flow{Peak: 5 * ms}), "Latency", Warning, "Up to 50% of the latency setting (3.0 ms)"},
-		{"rounds down", flows(measured(4979*time.Microsecond, 0, 0)), "Latency", Good, "Up to 49%"},
-		{"no headroom", flows(measured(10*ms, 0, 0)), "Latency", Bad, "100%"},
-		{"late now", flows(measured(ms, 9, 2), measured(ms, 0, 1)), "Latency", Bad, "2 flows. Up to 10% of the latency setting (1.0 ms), 3 new late packets reported"},
-		{"late earlier", flows(measured(ms, 7, 0)), "Latency", Warning, "0 new late"},
-		{"late earlier, something is missing", func(f *Facts) { f.Network.Value.Missing, f.Network.Value.Flows[0].Late = "Something", 7 }, "Latency", Warning, "0 new late"},
-		{"late earlier, setting unknown", func(f *Facts) {
-			f.Network.Value.Flows, f.Network.Value.Missing = []dante.Flow{{Peak: ms, Late: 7, Counted: true}}, "Setting"
-		}, "Latency", Warning, "Peak latency 1.0 ms"},
-		{"late earlier, old count", func(f *Facts) {
-			f.Network.Value.Flows, f.Network.Value.Missing = []dante.Flow{{Peak: ms, Limit: 10 * ms, Late: 7}}, "Old"
-		}, "Latency", Unknown, "0 new late"},
+		{"no latency", flows("Latency", dante.Flow{}), "Latency", Unknown, "Latency unknown"},
+		{"setting unknown", flows("Setting", dante.Flow{Peak: 2 * ms}, dante.Flow{Peak: ms}), "Latency", Unknown, "Peak latency 2.0 ms"},
+		{"setting unknown, but late", flows("Setting", dante.Flow{Peak: ms, NewLate: 1}), "Latency", Bad, "1 new late"},
+		{"not complete", flows("Something", measured(ms, 0, 0)), "Latency", Unknown, "0 new late"},
+		{"not complete, little headroom", flows("Something", measured(5*ms, 0, 0)), "Latency", Warning, "50%"},
+		{"not complete, late", flows("Something", measured(ms, 0, 1)), "Latency", Bad, "1 new late"},
+		{"the flow with the least headroom", flows("", measured(4*ms, 0, 0), dante.Flow{Peak: 3 * ms, Limit: 6 * ms}, dante.Flow{Peak: 5 * ms}), "Latency", Warning, "Up to 50% of the latency setting (3.0 ms)"},
+		{"rounds down", flows("", measured(4979*time.Microsecond, 0, 0)), "Latency", Good, "Up to 49%"},
+		{"no headroom", flows("", measured(10*ms, 0, 0)), "Latency", Bad, "100%"},
+		{"late now", flows("", measured(ms, 9, 2), measured(ms, 0, 1)), "Latency", Bad, "2 flows. Up to 10% of the latency setting (1.0 ms), 3 new late packets reported"},
+		{"late earlier", flows("", measured(ms, 7, 0)), "Latency", Warning, "0 new late"},
+		{"late earlier, setting unknown", flows("Setting", dante.Flow{Peak: ms, Late: 7, Counted: true}), "Latency", Warning, "Peak latency 1.0 ms"},
+		{"late earlier, old count", flows("Old", dante.Flow{Peak: ms, Limit: 10 * ms, Late: 7}), "Latency", Unknown, "0 new late"},
 		{"listening failed", func(f *Facts) {
 			f.Network.Value.ListenFailed, f.Network.Value.Up = true, false
 			f.Network.Value.Missing = "Gone"

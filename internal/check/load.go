@@ -114,10 +114,11 @@ func (l Load) phase(ctx context.Context, p Phase) (r Result, stopped bool) {
 	case r.Level == Warning:
 	case ctx.Err() != nil:
 		r.Level, r.Advice = Unknown, "Cancelled."
-	case loadErr != nil:
-		r.Level, r.Advice = Unknown, "The load failed: "+loadErr.Error()
 	case r.Level == Good && p.full && (busyErr != nil || busy < 95):
 		r.Level, r.Advice = Unknown, "Could not confirm a full load on every core, so this phase proves nothing."
+	}
+	if loadErr != nil {
+		r.Level, r.Advice = max(r.Level, Unknown), explain(r.Advice, "The load failed: "+loadErr.Error())
 	}
 	r.Advice = explain(r.Advice, s.Missing)
 	if stopped = stopped || l.StopLate && newLate(s.Flows) > 0; stopped {

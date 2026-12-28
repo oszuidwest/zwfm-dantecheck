@@ -134,7 +134,7 @@ func (n *Network) missing(s Snapshot, hidden bool) string {
 		case f.Peak == 0:
 			return "No latency measured for " + f.Name()
 		case f.Limit == 0:
-			return "The latency setting could not be read for " + f.Name()
+			return fmt.Sprintf("The latency setting could not be read for %s, with a peak latency of %s", f.Name(), f.Peak.Round(time.Millisecond/10))
 		}
 	}
 	return ""
@@ -160,6 +160,6 @@ func (d *device) snapshotFlow(now time.Time, id, name string, slot int) Flow {
 
 // mayHide is true if a flow without a known sender may come from the device with this name.
 func (d *device) mayHide(f Flow, name string) bool {
-	return f.Sender == UnknownSender && (f.Peak > 0 || f.NewLate > 0) &&
+	return f.Sender == UnknownSender && (!f.PeakAt.IsZero() || f.NewLate > 0) &&
 		(d.setup == nil || slices.ContainsFunc(d.setup.senders, func(s string) bool { return strings.EqualFold(s, name) }))
 }

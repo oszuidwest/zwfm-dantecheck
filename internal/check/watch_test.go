@@ -67,7 +67,8 @@ func TestWatchOthers(t *testing.T) {
 	s := sending(0)
 	s.Others = []dante.Flow{{Key: "speaker 0", Number: 1, Sender: "Mixer", Receiver: "Speaker", NewLate: 1}}
 	run(time.Second, s)
-	s.Others[0].Sender = "Renamed" // the same packet, so the same event
+	s.Others[0].Sender = "PC" // now we know that it is ours, but it is still the same packet
+	s.Flows, s.Others = append(s.Flows, s.Others...), nil
 	run(3*time.Minute, s)
 	expect(t, w, Warning, "Measured for 3 min, 1 event", "28 Dec 22:00:01  Other flow, Mixer to Speaker, flow 1: 1 late packet")
 }

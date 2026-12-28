@@ -81,7 +81,8 @@ func TestLoadJudges(t *testing.T) {
 		{"little headroom", t.Context(), short, fakeNetwork{audio(5*ms, 0)}, true, 2, Warning, "headroom"},
 		{"late on other flows", t.Context(), short, fakeNetwork{others}, true, 2, Warning, "3 new late packets on flows not known to be from or to this PC. Gone."},
 		{"load fails", t.Context(), onDisk, good, true, 2, Unknown, "The load failed"},
-		{"load fails, but late", t.Context(), onDisk, late, false, 2, Bad, "Late packets"},
+		{"load fails, but late", t.Context(), onDisk, late, false, 2, Bad, "Audio may drop out. The load failed"},
+		{"no load on a core, but late", t.Context(), Phase{Length: ms, full: true}, late, false, 2, Bad, "Late packets"},
 		{"no load on a core", t.Context(), Phase{Length: ms, full: true}, good, true, 2, Unknown, "proves nothing"},
 		{"not complete", t.Context(), short, fakeNetwork{{Missing: "Gone"}}, true, 2, Unknown, "Gone."},
 		{"cancelled", cancelled, long, good, false, 1, Unknown, "Cancelled"},
@@ -94,7 +95,8 @@ func TestLoadJudges(t *testing.T) {
 		var results []Result
 		l := Load{Dir: filepath.Join(t.TempDir(), "missing"), StopLate: c.stop, Network: &c.network}
 		l.Run(c.ctx, []Phase{c.phase, short}, func(r Result) { results = append(results, r) })
-		if len(results) != c.phases || results[0].Level != c.want || !strings.Contains(results[0].Advice, c.advice) {
+		stopped := strings.Contains(results[0].Advice, "The test stopped here.")
+		if stopped != (c.stop && c.phases == 1) || len(results) != c.phases || results[0].Level != c.want || !strings.Contains(results[0].Advice, c.advice) {
 			t.Errorf("%s: %+v", c.name, results)
 		}
 	}

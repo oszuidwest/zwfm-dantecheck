@@ -10,14 +10,11 @@ import (
 func answer(t *testing.T, name string, bodies ...dnsmessage.ResourceBody) []byte {
 	t.Helper()
 	m := dnsmessage.Message{Header: dnsmessage.Header{Response: true}}
-	for i, body := range bodies {
-		r := dnsmessage.Resource{Header: dnsmessage.ResourceHeader{Name: dnsmessage.MustNewName(name), Class: dnsmessage.ClassINET, TTL: 4500}, Body: body}
-		if i == 0 {
-			m.Answers = append(m.Answers, r)
-		} else {
-			m.Additionals = append(m.Additionals, r)
-		}
+	header := dnsmessage.ResourceHeader{Name: dnsmessage.MustNewName(name), Class: dnsmessage.ClassINET, TTL: 4500}
+	for _, body := range bodies {
+		m.Answers = append(m.Answers, dnsmessage.Resource{Header: header, Body: body})
 	}
+	m.Answers, m.Additionals = m.Answers[:1], m.Answers[1:]
 	b, err := m.Pack()
 	if err != nil {
 		t.Fatal(err)

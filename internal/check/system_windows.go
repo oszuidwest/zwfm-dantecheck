@@ -400,31 +400,23 @@ func readSoundcard() (stopped []string, err error) {
 	}
 	defer func() { _ = windows.CloseServiceHandle(manager) }()
 	for _, name := range []string{"dvs.manager", "DanteDiscovery"} {
-		running, err := serviceRuns(manager, name)
+		s, err := windows.OpenService(manager, windows.StringToUTF16Ptr(name), windows.SERVICE_QUERY_STATUS)
+		var status windows.SERVICE_STATUS
+		if err == nil {
+			err = windows.QueryServiceStatus(s, &status)
+			_ = windows.CloseServiceHandle(s)
+		}
 		if errors.Is(err, windows.ERROR_SERVICE_DOES_NOT_EXIST) && name == "dvs.manager" {
 			return nil, errors.New("not installed")
 		}
 		if err != nil {
 			return nil, fmt.Errorf("read the service %s: %w", name, err)
 		}
-		if !running {
+		if status.CurrentState != windows.SERVICE_RUNNING {
 			stopped = append(stopped, name)
 		}
 	}
 	return stopped, nil
-}
-
-func serviceRuns(manager windows.Handle, name string) (bool, error) {
-	s, err := windows.OpenService(manager, windows.StringToUTF16Ptr(name), windows.SERVICE_QUERY_STATUS)
-	if err != nil {
-		return false, err
-	}
-	defer func() { _ = windows.CloseServiceHandle(s) }()
-	var status windows.SERVICE_STATUS
-	if err := windows.QueryServiceStatus(s, &status); err != nil {
-		return false, err
-	}
-	return status.CurrentState == windows.SERVICE_RUNNING, nil
 }
 
 func coreTimes() ([]coreTime, error) {

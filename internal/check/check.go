@@ -393,12 +393,15 @@ func judgeDevices(s dante.Snapshot) (Level, string, string) {
 }
 
 // Timing judges new late packets, and how much of the latency setting was used, in percent.
-func Timing(late uint32, used float64) Level {
+// Problems count even if the measurement is not complete, but then it is never good.
+func Timing(late uint32, used float64, complete bool) Level {
 	switch {
 	case late > 0 || used >= 100:
 		return Bad
 	case used >= 50:
 		return Warning
+	case !complete:
+		return Unknown
 	}
 	return Good
 }
@@ -410,8 +413,7 @@ func newLate(flows []dante.Flow) (late uint32) {
 	return late
 }
 
-// judgeFlows judges the flows of this PC. If something is missing, the verdict is never good, but
-// problems still count.
+// judgeFlows judges the flows of this PC.
 func judgeFlows(s dante.Snapshot) (level Level, found, advice string) {
 	var worst dante.Flow
 	for _, f := range s.Flows {
@@ -429,14 +431,11 @@ func judgeFlows(s dante.Snapshot) (level Level, found, advice string) {
 		found = "Latency unknown"
 	}
 	found += ", " + count(int(late), "new late packet", "new late packets") + " reported"
-	switch level = Timing(late, worst.Used()); level {
+	switch level = Timing(late, worst.Used(), s.Missing == ""); level {
 	case Bad:
 		advice = "Late packets were reported or latency reached the limit. Audio may drop out."
 	case Warning:
 		advice = "At most half of the latency setting is left as headroom."
-	}
-	if s.Missing != "" {
-		level = max(level, Unknown)
 	}
 	return level, found, advice
 }
