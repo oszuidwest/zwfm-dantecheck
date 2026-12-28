@@ -112,7 +112,6 @@ func (p *page) start(name string, o options) error {
 	if p.stop != nil {
 		return nil
 	}
-	p.latest = examination{} // if this fails, the old results are of another adapter
 	all, err := p.adapters()
 	if err != nil {
 		return err

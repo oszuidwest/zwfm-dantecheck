@@ -73,7 +73,7 @@ func TestPage(t *testing.T) {
 	contains(t, text, "Listening to the Dante network", "data-busy", "Stop")
 
 	text = wait(t, get, "data-busy", false)
-	contains(t, text, "Other flow, ", " to MIXER, flow 1: ", ">Checks OK: ", `data-name="Adapter type"`, " to ", `class="meter`, `aria-label="About Latency"`, "Adapter "+o.adapter.Name+", ", ">Run check</button>", "Start watch", "Start stress test", "Flows on adapter "+o.adapter.Name+": <b>", "MIXER to STUDIO-PC")
+	contains(t, text, "Other flow, ", " to MIXER, flow 1: ", ">Checks OK: ", `data-name="Adapter type"`, " to ", `class="meter`, `aria-label="About Latency"`, "Results for adapter "+o.adapter.Name+", ", ">Run check</button>", "Start watch", "Start stress test", "Flows on adapter "+o.adapter.Name+": <b>", "MIXER to STUDIO-PC")
 	if strings.Contains(text, "Quiet") {
 		t.Error("the stress test ran without a request")
 	}
@@ -106,10 +106,7 @@ func TestPageStops(t *testing.T) {
 	_, text := get("/stop", url.Values{})
 	contains(t, text, "These are the results so far.", ">Run check</button>")
 	_, text = get("/start", url.Values{"adapter": {"does not exist"}})
-	contains(t, text, "<h1>Error</h1>", "does not exist")
-	if strings.Contains(text, `class="when"`) {
-		t.Error("the failure shows the adapter of the check before it")
-	}
+	contains(t, text, "<h1>Error</h1>", "does not exist", "Results for adapter "+o.adapter.Name+", ", `data-name="Adapter type"`)
 
 	get("/start", url.Values{"adapter": {o.adapter.Name}, "stress": {"yes"}, "off-air": {"yes"}})
 	p.mu.Lock()

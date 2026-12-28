@@ -34,7 +34,7 @@
 <section id="verdict" class="conclusion {{.Banner.Class}}" role="status">
 <h1>{{.Banner.Title}}</h1>
 <p>{{.Banner.Text}}</p>
-{{if not .Ended.IsZero}}<p class="when">Adapter {{.Adapter}}, {{clock .Started}} to {{clock .Ended}}</p>{{end}}
+{{if not .Ended.IsZero}}<p class="when">Results for adapter {{.Adapter}}, {{clock .Started}} to {{clock .Ended}}</p>{{end}}
 {{if .Banner.Max}}<progress value="{{.Banner.Now}}" max="{{.Banner.Max}}"></progress>{{end}}
 </section>
 <section id="other" class="conclusion" role="status">
