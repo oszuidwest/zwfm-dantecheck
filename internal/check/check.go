@@ -122,12 +122,6 @@ type Plan struct {
 // Sleep is how long Windows waits before it sleeps when plugged in. Zero is never.
 type Sleep struct{ Standby, Hibernate time.Duration }
 
-// Soundcard is the installation of Dante Virtual Soundcard.
-type Soundcard struct {
-	Version string
-	Stopped []string // services that should run but do not
-}
-
 // Facts is everything we read on the PC.
 type Facts struct {
 	Medium      Fact[Medium]
@@ -145,7 +139,7 @@ type Facts struct {
 	CPULimit Fact[float64] // how fast the processor can run now, in percent
 	Throttle Fact[bool]    // Windows limits network traffic while audio plays
 
-	Soundcard Fact[Soundcard]
+	Soundcard Fact[[]string] // services of Dante Virtual Soundcard that do not run
 	Network   Fact[dante.Snapshot]
 }
 
@@ -227,6 +221,14 @@ func Judge(f Facts) []Result {
 	return slices.Concat(judgeAdapter(f), judgeWindows(f), judgeDante(f))
 }
 
+// warnIf is the usual rule: a warning with advice, or fine.
+func warnIf(warn bool, fine, found, advice string) (Level, string, string) {
+	if warn {
+		return Warning, found, advice
+	}
+	return Good, fine, ""
+}
+
 func judgeAdapter(f Facts) []Result {
 	return group("Network adapter",
 		judge("Adapter type", "Dante Virtual Soundcard needs a wired Ethernet connection.",
@@ -256,27 +258,19 @@ func judgeAdapter(f Facts) []Result {
 			}),
 		judge("IP subnet", "Each network adapter needs its own subnet. This checks whether another active adapter overlaps with it.",
 			f.Address, func(a Address) (Level, string, string) {
-				if len(a.Shared) > 0 {
-					return Warning, a.Subnet.String() + ", overlaps with: " + strings.Join(a.Shared, ", "),
-						"Overlapping subnets cause problems for Dante. Move the other adapter to another subnet, or disable it."
-				}
-				return Good, a.Subnet.String() + ", no overlap with other adapters", ""
+				return warnIf(len(a.Shared) > 0, a.Subnet.String()+", no overlap with other adapters",
+					a.Subnet.String()+", overlaps with: "+strings.Join(a.Shared, ", "),
+					"Overlapping subnets cause problems for Dante. Move the other adapter to another subnet, or disable it.")
 			}),
 		judge("Driver", "Network drivers come in two kinds: classic NDIS drivers and newer NetAdapterCx drivers. In our own test a NetAdapterCx driver delivered audio late when the processor was busy.",
 			f.Driver, func(d Driver) (Level, string, string) {
 				found := fmt.Sprintf("%s %s (%s)", d.File, d.Version, cmp.Or(d.Provider, "unknown maker"))
-				if d.Cx {
-					return Warning, found + ", NetAdapterCx driver",
-						"In our test this kind of driver delivered audio late on a busy PC. Install the classic NDIS driver from the adapter's maker." + offAir
-				}
-				return Good, found + ", NDIS driver", ""
+				return warnIf(d.Cx, found+", NDIS driver", found+", NetAdapterCx driver",
+					"In our test this kind of driver delivered audio late on a busy PC. Install the classic NDIS driver from the adapter's maker."+offAir)
 			}),
 		judge("Flow Control", "Lets the switch or the PC pause traffic for a moment. Audinate names it as a common cause of late audio.",
 			f.FlowControl, func(s Setting) (Level, string, string) {
-				if s.Value != "0" {
-					return Warning, "Enabled", "Set \"" + s.Name + "\" to Disabled" + advancedTab
-				}
-				return Good, "Disabled", ""
+				return warnIf(s.Value != "0", "Disabled", "Enabled", "Set \""+s.Name+"\" to Disabled"+advancedTab)
 			}),
 		judge("Power-saving options", "Options such as Energy-Efficient Ethernet, Green Ethernet and Gigabit Lite save power by pausing or slowing the network connection. Audinate links Energy-Efficient Ethernet to dropouts.",
 			f.Savings, func(all []Setting) (Level, string, string) {
@@ -289,18 +283,12 @@ func judgeAdapter(f Facts) []Result {
 						on = append(on, s.Name)
 					}
 				}
-				if len(on) > 0 {
-					return Warning, "Enabled: " + strings.Join(on, ", "), "Set each of these to Disabled" + advancedTab
-				}
-				return Good, "Disabled", ""
+				return warnIf(len(on) > 0, "Disabled", "Enabled: "+strings.Join(on, ", "), "Set each of these to Disabled"+advancedTab)
 			}),
 		judge("Power Management", "Windows can switch off a network adapter to save power. Audinate advises against this for Dante. Not every adapter has this tab.",
 			f.PowerOff, func(allowed bool) (Level, string, string) {
-				if allowed {
-					return Warning, "Windows can turn off this adapter to save power",
-						"In Device Manager (devmgmt.msc), open the adapter's Power Management tab and clear \"Allow the computer to turn off this device to save power\"." + offAir
-				}
-				return Good, "Windows cannot turn off this adapter to save power", ""
+				return warnIf(allowed, "Windows cannot turn off this adapter to save power", "Windows can turn off this adapter to save power",
+					"In Device Manager (devmgmt.msc), open the adapter's Power Management tab and clear \"Allow the computer to turn off this device to save power\"."+offAir)
 			}),
 		judge("Packet errors", "Counts packets that this adapter discarded or that had errors, sent and received.",
 			f.Drops, func(d Drops) (Level, string, string) {
@@ -322,10 +310,7 @@ func judgeWindows(f Facts) []Result {
 		judge("Power plan", "The minimum processor state sets how far Windows can slow down the processor when the PC is plugged in. This is not the Power mode in Settings.",
 			f.Plan, func(p Plan) (Level, string, string) {
 				found := fmt.Sprintf("%s, minimum processor state %d%%", cmp.Or(p.Name, "Unnamed plan"), p.Minimum)
-				if p.Minimum < 100 {
-					return Warning, found, "In " + powerOptions + ", choose High performance, or set Minimum processor state to 100%."
-				}
-				return Good, found, ""
+				return warnIf(p.Minimum < 100, found, found, "In "+powerOptions+", choose High performance, or set Minimum processor state to 100%.")
 			}),
 		judge("Sleep", "Checks the sleep and hibernate timers for when the PC is plugged in.",
 			f.Sleep, func(s Sleep) (Level, string, string) {
@@ -336,32 +321,22 @@ func judgeWindows(f Facts) []Result {
 				if s.Hibernate > 0 {
 					after = append(after, "Hibernate after "+Duration(s.Hibernate))
 				}
-				if len(after) > 0 {
-					return Warning, strings.Join(after, ", "), "Dante stops when the PC sleeps. In " + powerOptions + ", set Sleep after and Hibernate after to Never."
-				}
-				return Good, "Never", ""
+				return warnIf(len(after) > 0, "Never", strings.Join(after, ", "),
+					"Dante stops when the PC sleeps. In "+powerOptions+", set Sleep after and Hibernate after to Never.")
 			}),
 		judge("Fast startup", "With fast startup, Windows does not start completely fresh after a shutdown. Audinate says this can interfere with Dante's clock.",
 			f.FastBoot, func(on bool) (Level, string, string) {
-				if on {
-					return Warning, "On", "In " + powerOptions + ", open \"Choose what the power buttons do\", then \"Change settings that are currently unavailable\", and clear \"Turn on fast startup\"."
-				}
-				return Good, "Off", ""
+				return warnIf(on, "Off", "On",
+					"In "+powerOptions+", open \"Choose what the power buttons do\", then \"Change settings that are currently unavailable\", and clear \"Turn on fast startup\".")
 			}),
 		judge("Processor performance limit", "How much of its rated speed the processor can reach now, according to Windows. Below 100% usually means a power or heat limit in the PC itself.",
 			f.CPULimit, func(limit float64) (Level, string, string) {
-				if limit < 99.5 {
-					return Warning, fmt.Sprintf("Limited to %.0f%%", limit),
-						"The PC has less headroom than its processor suggests. Run the stress test to check Dante under load."
-				}
-				return Good, "No limit", ""
+				return warnIf(limit < 99.5, "No limit", fmt.Sprintf("Limited to %.0f%%", limit),
+					"The PC has less headroom than its processor suggests. Run the stress test to check Dante under load.")
 			}),
 		judge("Network throttling", "Windows can limit network traffic while a program plays audio. That can delay Dante audio.",
 			f.Throttle, func(on bool) (Level, string, string) {
-				if on {
-					return Warning, "On", "Dante Virtual Soundcard offers to manage network throttling. Accept that, then restart the PC."
-				}
-				return Good, "Off", ""
+				return warnIf(on, "Off", "On", "Dante Virtual Soundcard offers to manage network throttling. Accept that, then restart the PC.")
 			}),
 	)
 }
@@ -372,12 +347,11 @@ func judgeDante(f Facts) []Result {
 	devices.Live, latency.Live, latency.Flows = true, true, f.Network.Value.Flows
 	return group("Dante",
 		judge("Dante Virtual Soundcard", "Checks whether the services dvs.manager and DanteDiscovery are running. It does not check whether audio is playing.",
-			f.Soundcard, func(s Soundcard) (Level, string, string) {
-				found := "Version " + cmp.Or(s.Version, "unknown")
-				if len(s.Stopped) > 0 {
-					return Bad, found + ", not running: " + strings.Join(s.Stopped, ", "), "Start the listed services in Services (services.msc) or restart the PC."
+			f.Soundcard, func(stopped []string) (Level, string, string) {
+				if len(stopped) > 0 {
+					return Bad, "Not running: " + strings.Join(stopped, ", "), "Start the listed services in Services (services.msc) or restart the PC."
 				}
-				return Good, found + ", services running", ""
+				return Good, "Services running", ""
 			}),
 		devices, latency,
 	)

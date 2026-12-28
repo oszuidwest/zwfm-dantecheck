@@ -99,29 +99,23 @@ func (n *Network) Run(ctx context.Context) {
 
 // Restart begins a new measurement. What we know about the devices stays.
 func (n *Network) Restart() {
-	n.set(func() {
-		for _, d := range n.devices {
-			d.interrupted = n.problem != nil
-			for i := range d.flows {
-				d.flows[i].peak, d.flows[i].newLate = 0, 0
-			}
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	for _, d := range n.devices {
+		d.interrupted = n.problem != nil
+		for i := range d.flows {
+			d.flows[i].peak, d.flows[i].newLate = 0, 0
 		}
-	})
+	}
 }
 
 func (n *Network) fail(err error) {
-	n.set(func() {
-		n.problem = err
-		for _, d := range n.devices {
-			d.interrupted = true
-		}
-	})
-}
-
-func (n *Network) set(change func()) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	change()
+	n.problem = err
+	for _, d := range n.devices {
+		d.interrupted = true
+	}
 }
 
 func (n *Network) currentAdapter() Adapter {
@@ -147,7 +141,9 @@ func (n *Network) listen(ctx context.Context) error {
 		return fmt.Errorf("join %s: %w", group.Addr(), err)
 	}
 	_ = conn.SetReadBuffer(1 << 20)
-	n.set(func() { n.adapter, n.problem = adapter, nil })
+	n.mu.Lock()
+	n.adapter, n.problem = adapter, nil
+	n.mu.Unlock()
 
 	buf := make([]byte, maxDatagram)
 	heard, checked := time.Now(), time.Now()
@@ -243,11 +239,11 @@ func (n *Network) readDevices(ctx context.Context) {
 		to, version := netip.AddrPortFrom(d.addr, a.port), a.version
 		wg.Go(func() {
 			s, err := readSetup(ctx, from.IP, to, version)
-			n.set(func() {
-				if err == nil || d.setup == nil { // a busy PC can miss an answer
-					d.setup = s
-				}
-			})
+			n.mu.Lock()
+			defer n.mu.Unlock()
+			if err == nil || d.setup == nil { // a busy PC can miss an answer
+				d.setup = s
+			}
 		})
 	}
 	n.mu.Unlock()

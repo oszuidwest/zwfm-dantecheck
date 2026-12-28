@@ -21,7 +21,6 @@ type kind int
 
 const (
 	compute kind = iota
-	ramp
 	memory
 	disk
 	programs
@@ -35,7 +34,6 @@ type Phase struct {
 	kind    kind
 	threads int           // per core
 	on, off time.Duration // without off, a thread never rests
-	high    bool          // high priority
 	full    bool          // should keep every core busy
 }
 
@@ -49,8 +47,6 @@ func Phases() []Phase {
 		{Name: "Overload", Length: short, threads: 4, full: true},
 		{Name: "Bursts", Length: short, threads: 2, on: 300 * ms, off: 700 * ms},
 		{Name: "Rapid switching", Length: short, threads: 2, on: 20 * ms, off: 20 * ms},
-		{Name: "Ramp", Length: short, kind: ramp, threads: 1},
-		{Name: "High priority", Length: short, threads: 1, on: 500 * ms, off: 500 * ms, high: true},
 		{Name: "Memory", Length: short, kind: memory, threads: 1, full: true},
 		{Name: "Disk and bursts", Length: short, kind: disk, threads: 2, on: 300 * ms, off: 700 * ms},
 		{Name: "Starting programs", Length: short, kind: programs, threads: 1},
@@ -162,12 +158,6 @@ func (l Load) burden(ctx context.Context, p Phase) error {
 	// Without this, Go never runs more threads at once than there are cores.
 	old := runtime.GOMAXPROCS(cores + count)
 	defer runtime.GOMAXPROCS(old)
-	if p.high {
-		if err := raisePriority(true); err != nil {
-			return fmt.Errorf("high priority: %w", err)
-		}
-		defer func() { _ = raisePriority(false) }()
-	}
 	defer debug.FreeOSMemory() // otherwise Go keeps the memory of a phase for minutes
 	var wg sync.WaitGroup
 	var once sync.Once
@@ -177,7 +167,7 @@ func (l Load) burden(ctx context.Context, p Phase) error {
 		wg.Go(func() {
 			runtime.LockOSThread() // without Unlock, the tied thread ends with the goroutine
 			pin(nr % cores)
-			if err := l.work(ctx, p, nr, cores, begin); err != nil && ctx.Err() == nil {
+			if err := l.work(ctx, p, nr, begin); err != nil && ctx.Err() == nil {
 				once.Do(func() { failed = err })
 			}
 		})
@@ -186,7 +176,7 @@ func (l Load) burden(ctx context.Context, p Phase) error {
 	return failed
 }
 
-func (l Load) work(ctx context.Context, p Phase, nr, cores int, begin time.Time) error {
+func (l Load) work(ctx context.Context, p Phase, nr int, begin time.Time) error {
 	var from, to, block []byte
 	switch {
 	case p.kind == memory:
@@ -199,8 +189,6 @@ func (l Load) work(ctx context.Context, p Phase, nr, cores int, begin time.Time)
 	for ctx.Err() == nil {
 		since := time.Since(begin)
 		switch {
-		case p.kind == ramp && float64(nr) >= rampLevel(since, p.Length)*float64(cores):
-			dante.Sleep(ctx, 5*time.Millisecond)
 		case block != nil: // the disk gets no rest: the bursts are for the processor
 			if err := writeAndRead(ctx, filepath.Join(l.Dir, fmt.Sprintf("dantecheck-%d.tmp", nr)), block); err != nil {
 				return err
@@ -219,12 +207,6 @@ func (l Load) work(ctx context.Context, p Phase, nr, cores int, begin time.Time)
 	}
 	runtime.KeepAlive(x)
 	return nil
-}
-
-// rampLevel goes from nothing to everything and back in eight steps.
-func rampLevel(since, length time.Duration) float64 {
-	levels := [...]float64{0, 0.25, 0.5, 0.75, 1, 0.75, 0.5, 0.25}
-	return levels[min(int(since*time.Duration(len(levels))/length), len(levels)-1)]
 }
 
 func calculate(x float64) float64 {

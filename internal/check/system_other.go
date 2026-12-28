@@ -22,8 +22,6 @@ func readDrops(net.Interface) (Drops, error) { return Drops{}, errWindowsOnly }
 
 func coreTimes() ([]coreTime, error) { return nil, errWindowsOnly }
 
-func raisePriority(bool) error { return nil }
-
 func pin(int) {}
 
 func runProgram(ctx context.Context) error { return exec.CommandContext(ctx, "true").Run() }

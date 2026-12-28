@@ -31,7 +31,7 @@ func healthy() Facts {
 		FastBoot:    known(false),
 		CPULimit:    known(100.0),
 		Throttle:    known(false),
-		Soundcard:   known(Soundcard{Version: "4.5"}),
+		Soundcard:   known([]string(nil)),
 		Network: known(dante.Snapshot{
 			Up: true, Heard: time.Unix(1, 0), Flows: []dante.Flow{measured(2*time.Millisecond, 0, 0)},
 			Devices: []dante.Device{{Name: "PLAYER", Received: 100}, {Name: "MIXER", Received: 100}},
@@ -100,7 +100,7 @@ func TestJudge(t *testing.T) {
 		{"fast startup", func(f *Facts) { f.FastBoot.Value = true }, "Fast startup", Warning, "On"},
 		{"limited processor", func(f *Facts) { f.CPULimit.Value = 79 }, "Processor performance limit", Warning, "79%"},
 		{"network throttling", func(f *Facts) { f.Throttle.Value = true }, "Network throttling", Warning, "On"},
-		{"stopped service", func(f *Facts) { f.Soundcard.Value.Stopped = []string{"dvs.manager"} }, "Dante Virtual Soundcard", Bad, "dvs.manager"},
+		{"stopped service", func(f *Facts) { f.Soundcard.Value = []string{"dvs.manager"} }, "Dante Virtual Soundcard", Bad, "dvs.manager"},
 
 		{"nobody heard", func(f *Facts) { f.Network.Value.Devices = nil }, "Dante devices", Unknown, "No other"},
 		{"went silent", func(f *Facts) { f.Network.Value.FewMessages = []string{"MIXER"} }, "Dante devices", Unknown, "Too few recent status messages from MIXER"},
@@ -125,6 +125,9 @@ func TestJudge(t *testing.T) {
 		{"late now", flows(measured(ms, 9, 2), measured(ms, 0, 1)), "Latency", Bad, "2 flows. Up to 10% of the latency setting (1.0 ms), 3 new late packets reported"},
 		{"late earlier", flows(measured(ms, 7, 0)), "Latency", Warning, "0 new late"},
 		{"late earlier, something is missing", func(f *Facts) { f.Network.Value.Missing, f.Network.Value.Flows[0].Late = "Something", 7 }, "Latency", Warning, "0 new late"},
+		{"late earlier, setting unknown", func(f *Facts) {
+			f.Network.Value.Flows, f.Network.Value.Missing = []dante.Flow{{Peak: ms, Late: 7, Counted: true}}, "Setting"
+		}, "Latency", Warning, "Peak latency 1.0 ms"},
 		{"late earlier, old count", func(f *Facts) {
 			f.Network.Value.Flows, f.Network.Value.Missing = []dante.Flow{{Peak: ms, Limit: 10 * ms, Late: 7}}, "Old"
 		}, "Latency", Unknown, "0 new late"},

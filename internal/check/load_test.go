@@ -30,26 +30,24 @@ func audio(peak time.Duration, late uint32) dante.Snapshot {
 	return dante.Snapshot{Flows: []dante.Flow{measured(peak, 0, late)}}
 }
 
-func TestRampLevel(t *testing.T) {
-	for at, want := range map[time.Duration]float64{0: 0, 9: 1, 15: 0.25, 40: 0.25} {
-		if got := rampLevel(at, 16); got != want {
-			t.Errorf("at %d: %v, want %v", at, got, want)
-		}
-	}
-}
-
 func TestLoadRunsEveryPhase(t *testing.T) {
 	before := runtime.GOMAXPROCS(0)
 	dir := t.TempDir()
-	for _, p := range Phases() {
-		p.Length = 300 * time.Millisecond
-		r, _ := Load{Dir: dir, Network: &fakeNetwork{audio(0, 9), audio(time.Millisecond, 0)}}.phase(t.Context(), p)
+	phases, done := Phases(), 0
+	for i := range phases {
+		phases[i].Length = 300 * time.Millisecond
+	}
+	Load{Dir: dir, Network: &fakeNetwork{audio(0, 9), audio(time.Millisecond, 0)}}.Run(t.Context(), phases, func(r Result) {
 		busy := 0 // this test may have to share the processor, and only Windows tells how busy it was
 		_, core, _ := strings.Cut(r.Found, "quietest core ")
 		_, _ = fmt.Sscanf(core, "%d%%", &busy)
-		if (r.Level == Good) != (!p.full || busy >= 95) {
+		if (r.Level == Good) != (!phases[done].full || busy >= 95) {
 			t.Errorf("%+v", r)
 		}
+		done++
+	})
+	if done != len(phases) {
+		t.Errorf("only %d phases ran", done)
 	}
 	if left, err := os.ReadDir(dir); err != nil || len(left) > 0 {
 		t.Errorf("files were left behind: %v %v", left, err)
@@ -64,63 +62,39 @@ func TestLoadJudges(t *testing.T) {
 	const ms = time.Millisecond
 	cancelled, cancel := context.WithCancel(t.Context())
 	cancel()
-	missing := filepath.Join(t.TempDir(), "missing")
-	others := audio(ms, 0)
-	others.Others = []dante.Flow{measured(ms, 0, 2)}
-	for _, c := range []struct {
-		name  string
-		ctx   context.Context
-		phase Phase
-		s     dante.Snapshot
-		want  Level
-		text  string
-	}{
-		{"little headroom", t.Context(), Phase{}, audio(5*ms, 0), Warning, "headroom"},
-		{"late on other flows", t.Context(), Phase{}, others, Warning, "2 new late packets on flows not known"},
-		{"load fails", t.Context(), Phase{kind: disk}, audio(ms, 0), Unknown, "The load failed"},
-		{"load fails, but late", t.Context(), Phase{kind: disk}, audio(ms, 1), Bad, "Late packets"},
-		{"cancelled", cancelled, Phase{}, audio(ms, 0), Unknown, "Cancelled"},
-		{"cancelled, but late", cancelled, Phase{}, audio(ms, 1), Bad, "Late packets"},
-		{"no load on a core", t.Context(), Phase{full: true}, audio(ms, 0), Unknown, "proves nothing"},
-	} {
-		c.phase.Length = 300 * ms
-		r, _ := Load{Dir: missing, Network: &fakeNetwork{c.s}}.phase(c.ctx, c.phase)
-		if r.Level != c.want || !strings.Contains(r.Advice, c.text) {
-			t.Errorf("%s: %+v", c.name, r)
-		}
-	}
-}
-
-// After the first late packet or after a stop, the other phases do not run.
-func TestLoadStops(t *testing.T) {
-	t.Parallel()
-	const ms = time.Millisecond
-	cancelled, cancel := context.WithCancel(t.Context())
-	cancel()
+	short, long := Phase{Length: ms}, Phase{Length: time.Hour}
+	onDisk := Phase{Length: 300 * ms, kind: disk} // in a folder that does not exist
+	good, late := fakeNetwork{audio(ms, 0)}, fakeNetwork{audio(ms, 1)}
 	gone := audio(ms, 3) // listening fails after the late packet
 	gone.ListenFailed, gone.Missing, gone.Flows[0].Counted = true, "Gone", false
-	moved := dante.Snapshot{Others: gone.Flows} // the receiver chose another sender
+	others := dante.Snapshot{Missing: "Gone", Others: gone.Flows}
 	for _, c := range []struct {
 		name    string
 		ctx     context.Context
-		stop    bool
+		phase   Phase
 		network fakeNetwork
-		length  time.Duration
-		phases  int
+		stop    bool
+		phases  int // of the two
 		want    Level
 		advice  string
 	}{
-		{"late packet", t.Context(), true, fakeNetwork{gone}, time.Hour, 1, Bad, "Gone. The test stopped here."},
-		{"late packet, then moved", t.Context(), true, fakeNetwork{gone, gone, moved}, time.Hour, 1, Warning, "The test stopped here."},
-		{"late, but no packet reported", t.Context(), true, fakeNetwork{audio(10*ms, 0)}, ms, 2, Bad, "Audio may drop out."},
-		{"late packet, go on", t.Context(), false, fakeNetwork{gone}, ms, 2, Bad, "Audio may drop out. Gone."},
-		{"not complete, go on", t.Context(), true, fakeNetwork{{Missing: "Gone"}}, ms, 2, Unknown, "Gone."},
-		{"cancelled", cancelled, false, fakeNetwork{gone}, time.Hour, 1, Bad, "Audio may drop out. Gone."},
+		{"little headroom", t.Context(), short, fakeNetwork{audio(5*ms, 0)}, true, 2, Warning, "headroom"},
+		{"late on other flows", t.Context(), short, fakeNetwork{others}, true, 2, Warning, "3 new late packets on flows not known to be from or to this PC. Gone."},
+		{"load fails", t.Context(), onDisk, good, true, 2, Unknown, "The load failed"},
+		{"load fails, but late", t.Context(), onDisk, late, false, 2, Bad, "Late packets"},
+		{"no load on a core", t.Context(), Phase{Length: ms, full: true}, good, true, 2, Unknown, "proves nothing"},
+		{"not complete", t.Context(), short, fakeNetwork{{Missing: "Gone"}}, true, 2, Unknown, "Gone."},
+		{"cancelled", cancelled, long, good, false, 1, Unknown, "Cancelled"},
+		{"cancelled, but late", cancelled, long, late, false, 1, Bad, "Late packets"},
+		{"late", t.Context(), long, fakeNetwork{gone}, true, 1, Bad, "Audio may drop out. Gone. The test stopped here."},
+		{"late, go on", t.Context(), short, fakeNetwork{gone}, false, 2, Bad, "Audio may drop out. Gone."},
+		{"late, then another sender", t.Context(), long, fakeNetwork{gone, gone, others}, true, 1, Warning, "The test stopped here."},
+		{"late, but no packet reported", t.Context(), short, fakeNetwork{audio(10*ms, 0)}, true, 2, Bad, "Audio may drop out."},
 	} {
 		var results []Result
-		l := Load{StopLate: c.stop, Network: &c.network}
-		l.Run(c.ctx, []Phase{{Length: c.length}, {Length: ms}}, func(r Result) { results = append(results, r) })
-		if len(results) != c.phases || results[0].Level != c.want || !strings.HasSuffix(results[0].Advice, c.advice) {
+		l := Load{Dir: filepath.Join(t.TempDir(), "missing"), StopLate: c.stop, Network: &c.network}
+		l.Run(c.ctx, []Phase{c.phase, short}, func(r Result) { results = append(results, r) })
+		if len(results) != c.phases || results[0].Level != c.want || !strings.Contains(results[0].Advice, c.advice) {
 			t.Errorf("%s: %+v", c.name, results)
 		}
 	}

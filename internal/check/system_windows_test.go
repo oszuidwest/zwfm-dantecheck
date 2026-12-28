@@ -180,16 +180,6 @@ func TestCoreTimes(t *testing.T) {
 	}
 }
 
-func TestRaisePriority(t *testing.T) {
-	defer func() { _ = raisePriority(false) }()
-	for high, want := range map[bool]uint32{true: windows.HIGH_PRIORITY_CLASS, false: windows.NORMAL_PRIORITY_CLASS} {
-		must(t, raisePriority(high))
-		if got, err := windows.GetPriorityClass(windows.CurrentProcess()); err != nil || got != want {
-			t.Errorf("class %x, want %x, %v", got, want, err)
-		}
-	}
-}
-
 func TestRunProgram(t *testing.T) {
 	if err := runProgram(t.Context()); err != nil {
 		t.Error(err)

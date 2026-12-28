@@ -12,7 +12,7 @@ import (
 
 const (
 	maxGap       = 10 * time.Second // longer without a measurement is a gap
-	sameIncident = time.Minute      // the same thing again within this time is one event
+	sameIncident = time.Minute      // late packets again within this time are one event
 	maxEvents    = 500
 )
 
@@ -111,14 +111,14 @@ func (w *Watch) addSilence(name string, silent bool, since time.Time) {
 	}
 }
 
-// add adds an event, or makes the last one longer if it is still the same.
+// add adds an event, or makes the last one longer if it is still going on.
 func (w *Watch) add(e Event) {
 	for i := len(w.events) - 1; i >= 0; i-- {
 		last := &w.events[i]
 		if last.Text != e.Text {
 			continue
 		}
-		if e.Time.Sub(last.End) < sameIncident {
+		if gap := e.Time.Sub(last.End); gap <= 0 || e.Late > 0 && gap < sameIncident {
 			last.End, last.Late, last.Peak = e.End, last.Late+e.Late, max(last.Peak, e.Peak)
 			return
 		}

@@ -67,7 +67,9 @@ func TestWatchOthers(t *testing.T) {
 	s := sending(0)
 	s.Others = []dante.Flow{{Key: "speaker 0", Number: 1, Sender: "Mixer", Receiver: "Speaker", NewLate: 1}}
 	run(time.Second, s)
-	expect(t, w, Warning, "Measured for 1 s, 1 event", "28 Dec 22:00:01  Other flow, Mixer to Speaker, flow 1: 1 late packet")
+	s.Others[0].Sender = "Renamed" // the same packet, so the same event
+	run(3*time.Minute, s)
+	expect(t, w, Warning, "Measured for 3 min, 1 event", "28 Dec 22:00:01  Other flow, Mixer to Speaker, flow 1: 1 late packet")
 }
 
 func TestWatchGaps(t *testing.T) {
@@ -109,7 +111,11 @@ func TestWatchSilentPC(t *testing.T) {
 	s := sending(0)
 	s.Up, s.Missing = false, "No recent messages"
 	run(time.Minute, s)
-	expect(t, w, Warning, "Measured for 1 min, 1 event", "28 Dec 22:00:00  This PC sent no Dante status messages, over 1 min")
+	run(80*time.Second, sending(0))
+	s.Heard = watchFrom.Add(80 * time.Second)
+	run(100*time.Second, s)
+	expect(t, w, Warning, "Measured for 1 min 40 s, 2 events", "28 Dec 22:00:00  This PC sent no Dante status messages, over 1 min",
+		"28 Dec 22:01:20  This PC sent no Dante status messages, over 20 s, 1 min 20 s after the previous one started")
 	w, run = overnight()
 	run(time.Minute, dante.Snapshot{Missing: "No Dante"})
 	expect(t, w, Unknown, "Measured for 1 min, 0 events")

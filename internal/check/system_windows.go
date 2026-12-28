@@ -32,11 +32,6 @@ const (
 	mediaPath   = `SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile`
 )
 
-var uninstallPaths = []string{
-	`SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall`,
-	`SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall`,
-}
-
 // savings are the power-saving options that work while the cable is connected. For all of them, 0
 // is off. They come from real adapters and from the driver files that ship with Windows. The name
 // here is for drivers that have none of their own. A star means that Windows defines the value.
@@ -371,10 +366,7 @@ func readCPULimit() (float64, error) {
 		return 0, failed(r)
 	}
 	defer func() { _, _, _ = pdhClose.Call(query) }()
-	path, err := windows.UTF16PtrFromString(`\Processor Information(_Total)\% Performance Limit`)
-	if err != nil {
-		return 0, err
-	}
+	path := windows.StringToUTF16Ptr(`\Processor Information(_Total)\% Performance Limit`)
 	if r, _, _ := pdhAdd.Call(query, uintptr(unsafe.Pointer(path)), 0, uintptr(unsafe.Pointer(&counter))); r != 0 {
 		return 0, failed(r)
 	}
@@ -400,34 +392,30 @@ func readCPULimit() (float64, error) {
 	return v.number, nil
 }
 
-func readSoundcard() (Soundcard, error) {
+// readSoundcard returns the services of Dante Virtual Soundcard that do not run.
+func readSoundcard() (stopped []string, err error) {
 	manager, err := windows.OpenSCManager(nil, nil, windows.SC_MANAGER_CONNECT)
 	if err != nil {
-		return Soundcard{}, fmt.Errorf("read the services: %w", err)
+		return nil, fmt.Errorf("read the services: %w", err)
 	}
 	defer func() { _ = windows.CloseServiceHandle(manager) }()
-	found := Soundcard{Version: soundcardVersion()}
 	for _, name := range []string{"dvs.manager", "DanteDiscovery"} {
 		running, err := serviceRuns(manager, name)
 		if errors.Is(err, windows.ERROR_SERVICE_DOES_NOT_EXIST) && name == "dvs.manager" {
-			return Soundcard{}, errors.New("not installed")
+			return nil, errors.New("not installed")
 		}
 		if err != nil {
-			return Soundcard{}, fmt.Errorf("read the service %s: %w", name, err)
+			return nil, fmt.Errorf("read the service %s: %w", name, err)
 		}
 		if !running {
-			found.Stopped = append(found.Stopped, name)
+			stopped = append(stopped, name)
 		}
 	}
-	return found, nil
+	return stopped, nil
 }
 
 func serviceRuns(manager windows.Handle, name string) (bool, error) {
-	p, err := windows.UTF16PtrFromString(name)
-	if err != nil {
-		return false, err
-	}
-	s, err := windows.OpenService(manager, p, windows.SERVICE_QUERY_STATUS)
+	s, err := windows.OpenService(manager, windows.StringToUTF16Ptr(name), windows.SERVICE_QUERY_STATUS)
 	if err != nil {
 		return false, err
 	}
@@ -437,25 +425,6 @@ func serviceRuns(manager windows.Handle, name string) (bool, error) {
 		return false, err
 	}
 	return status.CurrentState == windows.SERVICE_RUNNING, nil
-}
-
-func soundcardVersion() string {
-	for _, path := range uninstallPaths {
-		k, err := registry.OpenKey(registry.LOCAL_MACHINE, path, registry.ENUMERATE_SUB_KEYS)
-		if err != nil {
-			continue
-		}
-		names, _ := k.ReadSubKeyNames(-1)
-		_ = k.Close()
-		for _, name := range names {
-			if display, err := readString(path+`\`+name, "DisplayName"); err == nil && display == "Dante Virtual Soundcard" {
-				if version, err := readString(path+`\`+name, "DisplayVersion"); err == nil {
-					return version
-				}
-			}
-		}
-	}
-	return ""
 }
 
 func coreTimes() ([]coreTime, error) {
@@ -476,14 +445,6 @@ func coreTimes() ([]coreTime, error) {
 		cores = append(cores, coreTime{r.idle, r.kernel + r.user})
 	}
 	return cores, nil
-}
-
-func raisePriority(high bool) error {
-	class := uint32(windows.NORMAL_PRIORITY_CLASS)
-	if high {
-		class = windows.HIGH_PRIORITY_CLASS
-	}
-	return windows.SetPriorityClass(windows.CurrentProcess(), class)
 }
 
 var setThreadAffinityMask = windows.NewLazySystemDLL("kernel32.dll").NewProc("SetThreadAffinityMask")

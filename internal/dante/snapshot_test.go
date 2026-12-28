@@ -127,7 +127,10 @@ func TestRestart(t *testing.T) {
 	if n.hear(now.Add(lateStale-Gone), pcID, 5, 0, 0); !n.devices[pcID].interrupted {
 		t.Error("the missing count is forgotten")
 	}
-	n.fail(errors.New("adapter gone"))
+	n.Restart()
+	if n.fail(errors.New("adapter gone")); !n.devices[pcID].interrupted {
+		t.Error("the failure will be forgotten when listening works again")
+	}
 	n.Restart()
 	if n.problem = nil; !n.devices[pcID].interrupted {
 		t.Error("the new measurement started without listening")

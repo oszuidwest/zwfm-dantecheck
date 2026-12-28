@@ -71,7 +71,7 @@ func TestPage(t *testing.T) {
 	_, text = get("/start", form)
 	contains(t, text, "Listening to the Dante network", "data-busy", "Stop")
 
-	text = finished(t, get)
+	text = wait(t, get, "data-busy", false)
 	contains(t, text, "Other flow, ", " to MIXER, flow 1: ", "<h2>Network adapter</h2>", "<h2>Dante</h2>", " to ", `class="meter`, `aria-label="About Latency"`, "Run again", "Start watch", "Start stress test", "Audio that may drop out during the test: <b>", "MIXER to STUDIO-PC")
 	if strings.Contains(text, "Quiet") {
 		t.Error("the stress test ran without a request")
@@ -80,19 +80,19 @@ func TestPage(t *testing.T) {
 	form.Set("stress", "yes")
 	form.Set("off-air", "yes")
 	get("/start", form)
-	contains(t, finished(t, get), "<h2>Stress test</h2>", `data-name="Quiet"`)
+	contains(t, wait(t, get, "data-busy", false), "<h2>Stress test</h2>", `data-name="Quiet"`)
 }
 
-// finished waits until the check is done and returns the page.
-func finished(t *testing.T, get func(string, url.Values) (int, string)) string {
+// wait returns the page as soon as it has this text, or no longer has it.
+func wait(t *testing.T, get func(string, url.Values) (int, string), text string, present bool) string {
 	t.Helper()
 	for range 300 {
-		if _, text := get("/", nil); !strings.Contains(text, "data-busy") {
-			return text
+		if _, page := get("/", nil); strings.Contains(page, text) == present {
+			return page
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
-	t.Fatal("the check does not finish")
+	t.Fatalf("waited too long for %q (%v)", text, present)
 	return ""
 }
 
@@ -121,13 +121,7 @@ func TestPageWatches(t *testing.T) {
 	o.reports = filepath.Join(t.TempDir(), "dantecheck")
 	_, get := browse(t, o)
 	get("/start", url.Values{"adapter": {o.adapter.Name}, "watch": {"yes"}})
-	var text string
-	for range 100 { // until this PC and its flows are known
-		if _, text = get("/", nil); strings.Contains(text, "3 flows. Up to 42%") {
-			break
-		}
-		time.Sleep(100 * time.Millisecond)
-	}
+	text := wait(t, get, "3 flows. Up to 42%", true) // this PC and its flows are known
 	contains(t, text, "Watching the Dante network", `data-busy="2000"`, "Report: "+o.reports)
 	_, text = get("/stop", url.Values{})
 	contains(t, text, "<h2>Watch</h2>", "Measured for", "Start watch")
