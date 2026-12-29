@@ -2,17 +2,9 @@
 
 package main
 
-import (
-	"context"
-	"fmt"
-	"os"
-)
+import "errors"
 
-// showWindow only exists on Windows. Here it prints the address, for development.
-func showWindow(ctx context.Context, url string, _ func()) error {
-	fmt.Fprintln(os.Stderr, url)
-	<-ctx.Done()
-	return nil
-}
+// showWindow only exists on Windows.
+func showWindow(*session) error { return errors.New("the window needs Windows; use --text") }
 
 func alert(string) {}

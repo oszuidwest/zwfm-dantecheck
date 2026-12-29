@@ -31,7 +31,7 @@ func (l Level) String() string { return [...]string{"OK", "Unknown", "Warning", 
 // Result is one row of the report.
 type Result struct {
 	Name   string
-	About  string // explanation behind the question mark; empty in the stress test
+	About  string // explanation; empty in the stress test
 	Level  Level
 	Found  string
 	Advice string
@@ -39,6 +39,7 @@ type Result struct {
 	Live    bool         // can still change while listening
 	Symptom bool         // shows that audio arrives late; the cause is in another row
 	Flows   []dante.Flow // the flows behind this row
+	Events  []Event      // the events behind this row, oldest first
 }
 
 // Worst returns the most serious verdict. Without results that is unknown.

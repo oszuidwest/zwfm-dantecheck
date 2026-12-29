@@ -44,7 +44,6 @@ type examination struct {
 	Stopped  bool // by the user
 
 	Watch   bool
-	Events  []check.Event // oldest first
 	Network dante.Snapshot
 	Report  string // file with the report
 	Unsaved string // why the report is not saved
@@ -82,9 +81,9 @@ func examine(ctx context.Context, o options, e examination, show func(examinatio
 			facts.Recount(o.adapter.Interface)
 		}
 		facts.Network = check.From(s, nil)
-		e.Results, e.Events, e.Network = check.Judge(facts), log.Events(), s
-		if o.watch || len(e.Events) > 0 { // the verdict counts what happened, also if it is over
-			e.Results = slices.Insert(e.Results, 0, log.Result())
+		e.Results, e.Network = check.Judge(facts), s
+		if events := log.Result(); o.watch || len(events.Events) > 0 { // always the first row; the verdict counts what happened, also if it is over
+			e.Results = slices.Insert(e.Results, 0, events)
 		}
 		if o.watch && due {
 			saved, e.Unsaved = now, ""
@@ -130,7 +129,7 @@ func save(e examination) error {
 	pc, _ := os.Hostname()
 	fmt.Fprintf(&b, "dantecheck %s on %s, adapter %s\nStarted %s, last update %s\n\n", Version, pc, e.Adapter, check.Clock(e.Started), check.Clock(time.Now()))
 	check.Write(&b, e.Results)
-	check.WriteWatch(&b, e.Events, e.Network)
+	check.WriteWatch(&b, e.Results[0].Events, e.Network)
 	_ = root.Remove(name + ".new") // from an earlier attempt
 	f, err := root.OpenFile(name+".new", os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
 	if err != nil {

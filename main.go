@@ -52,9 +52,9 @@ func command(ctx context.Context, args []string, out io.Writer) error {
 	if !*text {
 		// Not in the folders of a user, because dantecheck often runs as administrator.
 		o.reports = filepath.Join(cmp.Or(os.Getenv("ProgramData"), os.TempDir()), "dantecheck")
-		err := serve(ctx, o, *name)
+		err := showWindow(&session{ctx: ctx, options: o, list: adapters, chosen: *name})
 		if err != nil {
-			alert("dantecheck cannot start: " + err.Error())
+			alert("dantecheck stopped: " + err.Error())
 		}
 		return err
 	}
@@ -100,8 +100,8 @@ func report(ctx context.Context, out io.Writer, o options) error {
 	err := examine(ctx, o, begin(o), func(e examination) {
 		if e.Listened && !last.Listened {
 			check.Write(out, e.Results)
-			if len(e.Events) > 0 {
-				check.WriteWatch(out, e.Events, e.Network)
+			if events := e.Results[0].Events; len(events) > 0 {
+				check.WriteWatch(out, events, e.Network)
 			}
 			if len(o.phases) > 0 && ctx.Err() == nil {
 				fmt.Fprint(out, "\nStress test. Press Ctrl+C to stop.\n\n")

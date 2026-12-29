@@ -8,7 +8,7 @@ dantecheck only reads and listens. It never changes a setting on the PC or on th
 
 1. Download the `.exe` from the [latest release](https://github.com/oszuidwest/zwfm-dantecheck/releases/latest) and double-click it.
 2. If there is an adapter named `Dante`, the check starts by itself. Otherwise, choose the network adapter used for Dante and click **Run check**.
-3. After 15 seconds the list is complete, with what to fix at the top. Click **Show** to see the checks that are OK, or the question mark behind a name to read what it means.
+3. After 15 seconds the list is complete, with what to fix at the top. Click a row to read what it means and what you can do.
 
 | Verdict | Meaning |
 | --- | --- |
@@ -21,17 +21,15 @@ If Windows asks for network access, allow it. Otherwise dantecheck may not hear 
 
 The program is not signed. If Windows shows "Windows protected your PC", click **More info** and then **Run anyway**. If AppLocker blocks it, ask your administrator to put it in `C:\Program Files`. dantecheck does not ask for administrator rights.
 
-The window needs WebView2, which is part of Windows 11. Without it, the page opens in the browser.
-
 ### Watch
 
-**Start watch** keeps listening until you click **Stop**, for at most 7 days. Use it for problems that come and go. It lists late packets, devices whose status messages stop for 10 seconds or more, and gaps in the measurement, for example because the PC was asleep. Compare the times with Event Viewer to find the cause.
+**Watch** keeps listening until you click **Stop**, for at most 7 days. Use it for problems that come and go. It lists late packets, devices whose status messages stop for 10 seconds or more, and gaps in the measurement, for example because the PC was asleep. Compare the times with Event Viewer to find the cause.
 
 The report is saved in `C:\ProgramData\dantecheck`, so it survives a restart. dantecheck does not send it anywhere and does not delete old reports.
 
 ### Stress test
 
-**Never run the stress test while on air or recording.** It loads the processor, memory and disk for about 5 minutes, and checks for late packets. Audio may drop out. It covers full load, short bursts, memory, disk and starting programs. In the window, it starts only after you confirm that the PC is off air, and by default it stops at the first late packet to or from the PC.
+**Never run the stress test while on air or recording.** It loads the processor, memory and disk for about 5 minutes, and checks for late packets. Audio may drop out. It covers full load, short bursts, memory, disk and starting programs. In the window, it starts only after you confirm that the PC is off air. There you also choose whether it stops at the first late packet to or from the PC.
 
 ### Command line
 
@@ -90,7 +88,7 @@ go test ./...
 GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build .
 ```
 
-The tests use simulated devices, so no Dante network is needed. On other systems than Windows, the program prints the address of the page and the Windows checks stay unknown.
+The tests use simulated devices, so no Dante network is needed. On other systems than Windows, only `--text` works, and the Windows checks stay unknown.
 
 To release, push a tag such as `v0.0.1`.
 
