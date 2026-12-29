@@ -3,9 +3,11 @@ package check
 import (
 	"context"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"runtime"
+	"runtime/metrics"
 	"strings"
 	"testing"
 	"time"
@@ -55,6 +57,28 @@ func TestLoadRunsEveryPhase(t *testing.T) {
 	}
 	if now := runtime.GOMAXPROCS(0); now != before {
 		t.Errorf("GOMAXPROCS stayed at %d, was %d", now, before)
+	}
+}
+
+func TestLoadRunsWithoutGarbageCollection(t *testing.T) {
+	settings := func() [2]uint64 {
+		s := []metrics.Sample{{Name: "/gc/gogc:percent"}, {Name: "/gc/gomemlimit:bytes"}}
+		metrics.Read(s)
+		return [2]uint64{s[0].Value.Uint64(), s[1].Value.Uint64()}
+	}
+	before, off := settings(), [2]uint64{math.MaxUint64, 4 << 30}
+	ctx, stop := context.WithTimeout(t.Context(), 10*time.Second)
+	defer stop()
+	done := make(chan error)
+	go func() { done <- Load{}.burden(ctx, Phase{threads: 1}) }()
+	for settings() != off && dante.Sleep(ctx, time.Millisecond) {
+	}
+	if ctx.Err() != nil {
+		t.Errorf("garbage collection at %d during the load, want %d", settings(), off)
+	}
+	stop()
+	if err := <-done; err != nil || settings() != before {
+		t.Errorf("after the load: %v, garbage collection at %d, was %d", err, settings(), before)
 	}
 }
 

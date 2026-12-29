@@ -155,6 +155,11 @@ func (l Load) burden(ctx context.Context, p Phase) error {
 	old := runtime.GOMAXPROCS(cores + count)
 	defer runtime.GOMAXPROCS(old)
 	defer debug.FreeOSMemory() // otherwise Go keeps the memory of a phase for minutes
+	// A garbage collection pauses the program. Under this load that can take seconds, and then
+	// dantecheck reads the status messages too late. Near 4 GB it still collects, in case a flood of
+	// broken messages fills the memory.
+	defer debug.SetGCPercent(debug.SetGCPercent(-1))
+	defer debug.SetMemoryLimit(debug.SetMemoryLimit(4 << 30))
 	var wg sync.WaitGroup
 	var once sync.Once
 	var failed error
