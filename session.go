@@ -220,7 +220,7 @@ func statusOf(e examination) string {
 	case when != "":
 		return when + "Results for adapter " + e.Adapter
 	}
-	return "dantecheck only reads and listens. It never changes a setting."
+	return "dantecheck doesn't change any settings."
 }
 
 func bannerOf(e examination, problem error) banner {

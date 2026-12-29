@@ -1,35 +1,35 @@
 # dantecheck
 
-Checks whether a Windows PC is ready for Dante audio, for example with Dante Virtual Soundcard. It is one `.exe` with its own window. There is nothing to install.
+Checks whether a Windows PC is ready for Dante audio, for example with Dante Virtual Soundcard. It's a single `.exe` that runs without installing.
 
-dantecheck only reads and listens. It never changes a setting on the PC or on the Dante network, and it does not receive audio.
+It only reads settings and listens to the Dante network. It doesn't receive audio.
 
 ## Use
 
 1. Download the `.exe` from the [latest release](https://github.com/oszuidwest/zwfm-dantecheck/releases/latest) and double-click it.
 2. If there is an adapter named `Dante`, the check starts by itself. Otherwise, choose the network adapter used for Dante and click **Run check**.
-3. After 15 seconds the list is complete, with what to fix at the top. Click a row to read what it means and what you can do.
+3. The check takes 15 seconds. Problems are at the top of the list. Click a row for details and advice.
 
 | Verdict | Meaning |
 | --- | --- |
 | OK | measured, and fine |
-| Unknown | could not be measured; this never counts as fine |
+| Unknown | couldn't be measured, so it doesn't count as OK |
 | Warning | possible problem |
 | Problem | something is wrong |
 
-If Windows asks for network access, allow it. Otherwise dantecheck may not hear the other devices.
+Allow network access if Windows asks for it, or dantecheck may not hear the other devices.
 
 The program is not signed. If Windows shows "Windows protected your PC", click **More info** and then **Run anyway**. If AppLocker blocks it, ask your administrator to put it in `C:\Program Files`. dantecheck does not ask for administrator rights.
 
 ### Watch
 
-**Watch** keeps listening until you click **Stop**, for at most 7 days. Use it for problems that come and go. It lists late packets, devices whose status messages stop for 10 seconds or more, and gaps in the measurement, for example because the PC was asleep. Compare the times with Event Viewer to find the cause.
+**Watch** keeps listening until you click **Stop**, for at most 7 days. It's meant for problems that come and go. It lists late packets, devices whose status messages stop for 10 seconds or more, and gaps in the measurement, for example because the PC was asleep. Compare the times with Event Viewer to see what Windows was doing.
 
-The report is saved in `C:\ProgramData\dantecheck`, so it survives a restart. dantecheck does not send it anywhere and does not delete old reports.
+Reports are saved only on the PC, in `C:\ProgramData\dantecheck`. Old reports stay there.
 
 ### Stress test
 
-**Never run the stress test while on air or recording.** It loads the processor, memory and disk for about 5 minutes, and checks for late packets. Audio may drop out. It covers full load, short bursts, memory, disk and starting programs. In the window, it starts only after you confirm that the PC is off air. There you also choose whether it stops at the first late packet to or from the PC.
+The stress test loads the processor, memory and disk for about 5 minutes and checks for late packets. Audio may drop out, so don't run it on air or during a recording. It covers full load, short bursts, memory, disk and starting programs. The window first asks if the PC is off air, and whether to stop at the first late packet to or from the PC.
 
 ### Command line
 
@@ -67,19 +67,19 @@ The download has the version in its name. Rename it to `dantecheck.exe` first.
 | Dante devices | a device is in another subnet (problem), or more than 10% of its status messages are missing or late | |
 | Latency | new late packets, a peak latency at or above the latency setting, or no more status messages from this PC (problem); a peak latency from 50% to below 100%, or earlier late packets (warning) | |
 
-**Driver.** A classic NDIS driver handles packets with priority. With NetAdapterCx, a normal Windows thread can do that work, and it has to wait when the processor is busy. On one of our PCs this made packets late, and the classic driver of the same maker solved it.
+A classic NDIS driver handles packets with priority. With NetAdapterCx, a normal Windows thread can do that work, and it has to wait when the processor is busy. One of our PCs had late packets because of this. The classic driver from the same maker fixed it.
 
-**Processor performance limit.** Some small PCs slow down the processor to stay within a limit for power or heat. That leaves less room for audio when the PC is busy.
+Some small PCs slow down the processor to stay within a limit for power or heat. That leaves less room for audio when the PC is busy.
 
-**Not judged.** Interrupt moderation, receive buffers and jumbo frames have no fixed requirement. The clock is not checked, because Dante Virtual Soundcard needs those ports itself. Switches are not checked either.
+dantecheck leaves out interrupt moderation, receive buffers and jumbo frames, because there is no fixed requirement for them. It also leaves out switches. The clock isn't checked because Dante Virtual Soundcard needs those ports itself.
 
 ## How it measures latency
 
 Dante devices multicast a few status messages per second (UDP 8708). Some of those carry the latency and the number of late packets of each flow that the device receives. dantecheck listens to them, and asks the devices for their names, subscriptions and latency settings.
 
-Those questions go out through one function, `send` in [`internal/dante/send.go`](internal/dante/send.go). It passes one fixed mDNS question and a fixed list of read requests, and refuses everything else. Tests check this, and look for other code that sends.
+All those questions go through `send` in [`internal/dante/send.go`](internal/dante/send.go), which only allows one fixed mDNS question and a fixed list of read requests. Tests check this, and look for other code that sends.
 
-This part of Dante is undocumented and may change. We used [network-audio-controller](https://github.com/chris-ritsen/network-audio-controller) and our own measurements. What dantecheck cannot read stays Unknown.
+This part of Dante is undocumented and may change. We worked it out with [network-audio-controller](https://github.com/chris-ritsen/network-audio-controller) and our own measurements. What dantecheck can't read stays Unknown.
 
 ## Development
 

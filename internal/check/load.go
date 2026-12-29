@@ -107,7 +107,7 @@ func (l Load) phase(ctx context.Context, p Phase) (r Result, stopped bool) {
 	case ctx.Err() != nil:
 		r.Level, r.Advice = Unknown, "Stopped during this phase."
 	case r.Level == Good && p.full && (busyErr != nil || busy < 95):
-		r.Level, r.Advice = Unknown, "This phase does not count: dantecheck could not confirm a full load on every core."
+		r.Level, r.Advice = Unknown, "Not counted: dantecheck couldn't confirm a full load on every core."
 	}
 	if others := newLate(s.Others); others > 0 {
 		r.Level = max(r.Level, Warning)
