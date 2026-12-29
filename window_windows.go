@@ -65,7 +65,7 @@ func showWindow(s *session) (err error) {
 	return nil
 }
 
-// build describes the window. Windows creates it later, in RunAsMain. It starts smaller than the
+// build describes the window. Windows creates it later, in RunAsMain. It starts narrower than the
 // user can make it, because the layouts of windigo do not work when it returns to its first size.
 func (w *window) build() {
 	pc, _ := os.Hostname()
@@ -112,7 +112,7 @@ func (w *window) handle() {
 		}
 	})
 	w.main.On().WmGetMinMaxInfo(func(p ui.WmGetMinMaxInfo) {
-		p.Info().PtMinTrackSize = win.POINT{X: int32(ui.DpiX(720)), Y: int32(ui.DpiY(500))}
+		p.Info().PtMinTrackSize = win.POINT{X: int32(ui.DpiX(720)), Y: int32(ui.DpiY(460))} // fits a display of 1366x768 at 150%
 	})
 	w.main.On().WmSize(func(ui.WmSize) {
 		w.rows.LastCol().SetWidth(fillWidth)
