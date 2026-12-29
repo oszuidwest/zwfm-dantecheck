@@ -115,7 +115,7 @@ func (w *window) handle() {
 		p.Info().PtMinTrackSize = win.POINT{X: int32(ui.DpiX(720)), Y: int32(ui.DpiY(500))}
 	})
 	w.main.On().WmSize(func(ui.WmSize) {
-		w.rows.LastCol().SetWidthToFill()
+		w.rows.LastCol().SetWidth(fillWidth)
 		// Without the old pixels: a button can already cover the old place of the next one.
 		_ = w.main.Hwnd().RedrawWindow(nil, 0, co.RDW_INVALIDATE|co.RDW_ERASE|co.RDW_ALLCHILDREN)
 	})
@@ -244,6 +244,9 @@ func (w *window) refresh() {
 	w.fill(was.Rows, now.Rows)
 }
 
+// LVSCW_AUTOSIZE_USEHEADER. SetWidthToFill of windigo panics if the user closed another column.
+const fillWidth = -2
+
 // fill updates the list. The row that the user selected stays selected, also in another place.
 func (w *window) fill(was, now []row) {
 	defer func(picked string) { w.picked = picked }(w.picked) // a selection by the program is not a choice of the user
@@ -258,7 +261,7 @@ func (w *window) fill(was, now []row) {
 		}
 	}
 	if len(now) != len(was) { // the scroll bar comes or goes
-		w.rows.LastCol().SetWidthToFill()
+		w.rows.LastCol().SetWidth(fillWidth)
 	}
 	if len(now) == 0 {
 		w.explain(row{})
