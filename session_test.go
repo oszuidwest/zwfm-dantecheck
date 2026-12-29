@@ -164,8 +164,8 @@ func TestSessionAdapters(t *testing.T) {
 	t.Parallel()
 	dante1, wifi := dante.Adapter{}, dante.Adapter{}
 	dante1.Name, wifi.Name = "Dante", "Wi-Fi"
-	now := []dante.Adapter{dante1, wifi}
-	s := &session{ctx: t.Context(), list: func() ([]dante.Adapter, error) { return now, nil },
+	now, failed := []dante.Adapter{dante1, wifi}, errors.New("no cable")
+	s := &session{ctx: t.Context(), list: func() ([]dante.Adapter, error) { return now, failed },
 		chosen: "Dante", latest: examination{Adapter: "Dante", Done: true, Results: []check.Result{{Name: "Driver"}}}}
 	expect := func(when string, chosen, rows int, checked bool, title string) {
 		t.Helper()
@@ -173,6 +173,9 @@ func TestSessionAdapters(t *testing.T) {
 			t.Errorf("%s: %+v", when, v)
 		}
 	}
+	_ = s.start(options{})
+	expect("no list of adapters", 0, 1, true, "Error")
+	failed = nil
 	expect("after a check", 0, 1, true, "Some results are unknown")
 	s.choose("Wi-Fi")
 	expect("another adapter", 1, 0, false, "Not checked yet")

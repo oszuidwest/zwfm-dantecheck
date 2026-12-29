@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"slices"
@@ -56,10 +57,11 @@ func (s *session) start(o options) error {
 	if s.cancel != nil {
 		return nil
 	}
-	if s.adapters, s.problem = s.list(); s.problem == nil {
-		o.adapter, s.problem = pick(s.adapters, s.chosen)
+	var err error
+	if s.adapters, err = s.list(); err != nil {
+		return err // view shows it, for as long as the list fails
 	}
-	if s.problem != nil {
+	if o.adapter, s.problem = pick(s.adapters, s.chosen); s.problem != nil {
 		return s.problem
 	}
 	ctx, cancel := context.WithCancel(s.ctx)
@@ -126,11 +128,9 @@ type banner struct {
 func (s *session) view() view {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	var err error
 	if s.cancel == nil { // the list is locked while a check runs
-		var err error
-		if s.adapters, err = s.list(); err != nil {
-			s.problem = err
-		}
+		s.adapters, err = s.list()
 	}
 	e, status := s.latest, statusOf(s.latest)
 	if e.Adapter != "" && s.chosen != e.Adapter { // these results are about another adapter
@@ -140,7 +140,7 @@ func (s *session) view() view {
 		Adapters: s.adapters,
 		Chosen:   slices.IndexFunc(s.adapters, func(a dante.Adapter) bool { return a.Name == s.chosen }),
 		Busy:     s.cancel != nil, Stopping: s.stopping, Checked: e.Done && s.cancel == nil,
-		Banner: bannerOf(e, s.problem), Rows: rowsOf(e), Flows: flowsOf(e), Status: status,
+		Banner: bannerOf(e, cmp.Or(err, s.problem)), Rows: rowsOf(e), Flows: flowsOf(e), Status: status,
 	}
 }
 
