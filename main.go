@@ -41,7 +41,7 @@ func command(ctx context.Context, args []string, out io.Writer) error {
 	name := fs.String("adapter", "Dante", "name of the network adapter used for Dante")
 	duration := fs.Duration("duration", listenTime, "how long to listen to the Dante network")
 	text := fs.Bool("text", false, "print the results here instead of in a window")
-	load := fs.Bool("stress", false, "with --text: run the stress test after the check; about 5 minutes of heavy load, never while on air or recording")
+	load := fs.Bool("stress", false, "with --text: run the stress test after the check; about 5 minutes of heavy load, so not on air or during a recording")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}

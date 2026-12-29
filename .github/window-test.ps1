@@ -62,7 +62,7 @@ try {
 
     # The stress test must not start without an answer.
     Click 'Stress test...'
-    Wait-Control 'Off air: start, and run all phases' | Out-Null
+    Wait-Control 'Yes, start, and run all phases' | Out-Null
     Save-Screen 'question'
     Click 'Cancel'
     Start-Sleep 1 # shorter than a check

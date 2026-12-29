@@ -145,8 +145,8 @@ func (w *window) handle() {
 		}
 	})
 	w.watch.On().BnClicked(func() {
-		if w.ask("Start a watch?", "Use a watch if the problem comes and goes. It listens until you click Stop, for at most 7 days. "+
-			"It lists late packets with the time, and saves a report on this PC. It puts almost no load on this PC.",
+		if w.ask("Start a watch?", "For problems that come and go. A watch listens until you click Stop, for up to 7 days, "+
+			"and saves a report on this PC with the times of late packets. It puts almost no load on the PC.",
 			"Start watch") == 0 {
 			w.start(w.session.options.forWatch())
 		}
@@ -157,7 +157,7 @@ func (w *window) handle() {
 			text += "\n\nFlows to and from this PC: " + strings.Join(w.view.Flows, ", ") + "."
 		}
 		answer := w.ask("Is this PC off air and not recording?", text,
-			"Off air: start, and stop at the first late packet to or from this PC", "Off air: start, and run all phases")
+			"Yes, start, and stop at the first late packet to or from this PC", "Yes, start, and run all phases")
 		if answer >= 0 {
 			w.start(w.session.options.forStress(check.Phases(), answer == 0))
 		}
