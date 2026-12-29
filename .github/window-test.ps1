@@ -47,7 +47,6 @@ $adapter = (Get-NetIPAddress -AddressFamily IPv4 | Where-Object { $_.InterfaceAl
 $app = Start-Process .\zwfm-dantecheck.exe -ArgumentList '--adapter', "`"$adapter`"", '--duration', '3s' -PassThru
 try {
     Wait-For 'window' { $app.Refresh(); $app.MainWindowTitle -like 'dantecheck - *' } | Out-Null
-    Wait-Control 'Stop' | Out-Null
     Wait-Control 'Run check' | Out-Null # the check is over
     Save-Screen 'results'
 
