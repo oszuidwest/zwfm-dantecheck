@@ -146,7 +146,7 @@ func (w *window) handle() {
 	})
 	w.watch.On().BnClicked(func() {
 		if w.ask("Start a watch?", "For problems that come and go. A watch listens until you click Stop, for up to 7 days, "+
-			"and saves a report with the times of late packets on this PC. It puts almost no load on the PC.",
+			"and saves a report on this PC with the times of late packets. It puts almost no load on the PC.",
 			"Start watch") == 0 {
 			w.start(w.session.options.forWatch())
 		}
