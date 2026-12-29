@@ -193,7 +193,7 @@ func TestSessionAdapters(t *testing.T) {
 	_ = s.start(options{}) // ends before there is any result: this adapter has no hardware address
 	wait(t, s, over)
 	expect("a check that cannot begin", 0, 0, false, "Error")
-	s.choose("Wi-Fi")
+	s.choose("wi-fi") // as in --adapter wi-fi
 	expect("still no results", 0, 0, false, "Not checked yet")
 }
 

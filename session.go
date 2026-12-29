@@ -138,7 +138,7 @@ func (s *session) view() view {
 	}
 	return view{
 		Adapters: s.adapters,
-		Chosen:   slices.IndexFunc(s.adapters, func(a dante.Adapter) bool { return a.Name == s.chosen }),
+		Chosen:   slices.IndexFunc(s.adapters, func(a dante.Adapter) bool { return strings.EqualFold(a.Name, s.chosen) }),
 		Busy:     s.cancel != nil, Stopping: s.stopping, Checked: e.Done && s.cancel == nil,
 		Banner: bannerOf(e, cmp.Or(err, s.problem)), Rows: rowsOf(e), Flows: flowsOf(e), Status: status,
 	}
