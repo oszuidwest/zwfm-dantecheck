@@ -338,37 +338,73 @@ var (
 	pdhClose       = pdh.NewProc("PdhCloseQuery")
 )
 
+var getCPUSets = windows.NewLazySystemDLL("kernel32.dll").NewProc("GetSystemCpuSetInformation")
+
+// cpuSet is the first part of SYSTEM_CPU_SET_INFORMATION.
+type cpuSet struct {
+	size, kind, _ uint32
+	group         uint16
+	number        uint8
+	_             [3]uint8
+	class         uint8
+}
+
+func readCores() ([]core, error) {
+	data := make([]byte, 64<<10) // a record has 32 bytes, but that can grow
+	var size uint32
+	r, _, err := getCPUSets.Call(uintptr(unsafe.Pointer(&data[0])), uintptr(len(data)), uintptr(unsafe.Pointer(&size)), 0, 0)
+	if uint32(r) == 0 {
+		return nil, fmt.Errorf("cannot read the processor cores: %w", err)
+	}
+	var cores []core
+	for data = data[:size]; len(data) > 0; {
+		set := (*cpuSet)(unsafe.Pointer(&data[0]))
+		if uintptr(set.size) < unsafe.Sizeof(*set) || int(set.size) > len(data) {
+			return nil, errors.New("cannot read the processor cores: unknown format")
+		}
+		if set.kind == 0 { // the only kind so far
+			cores = append(cores, core{name: fmt.Sprintf("%d,%d", set.group, set.number), class: set.class})
+		}
+		data = data[set.size:]
+	}
+	return cores, nil
+}
+
 func readCPULimit() (float64, error) {
-	var query, counter uintptr
+	cores, err := readCores()
+	if err != nil {
+		return 0, err
+	}
+	cores = fastest(cores)
+	var query uintptr
 	failed := func(r uintptr) error { return fmt.Errorf("cannot read the performance limit: error 0x%x", r) }
 	if r, _, _ := pdhOpen.Call(0, 0, uintptr(unsafe.Pointer(&query))); r != 0 {
 		return 0, failed(r)
 	}
 	defer func() { _, _, _ = pdhClose.Call(query) }()
-	path := windows.StringToUTF16Ptr(`\Processor Information(_Total)\% Performance Limit`)
-	if r, _, _ := pdhAdd.Call(query, uintptr(unsafe.Pointer(path)), 0, uintptr(unsafe.Pointer(&counter))); r != 0 {
-		return 0, failed(r)
+	counters := make([]uintptr, len(cores))
+	for i, c := range cores {
+		path := windows.StringToUTF16Ptr(`\Processor Information(` + c.name + `)\% Performance Limit`)
+		if r, _, _ := pdhAdd.Call(query, uintptr(unsafe.Pointer(path)), 0, uintptr(unsafe.Pointer(&counters[i]))); r != 0 {
+			return 0, failed(r)
+		}
 	}
-	if r, _, _ := pdhCollect.Call(query); r != 0 {
-		return 0, failed(r)
-	}
-	time.Sleep(200 * time.Millisecond)
 	if r, _, _ := pdhCollect.Call(query); r != 0 {
 		return 0, failed(r)
 	}
 	const asDouble = 0x200
-	var v struct {
-		status uint32
-		_      uint32
-		number float64
+	for i, counter := range counters {
+		var v struct {
+			status uint32
+			_      uint32
+			number float64
+		}
+		if r, _, _ := pdhFormatValue.Call(counter, asDouble, 0, uintptr(unsafe.Pointer(&v))); r != 0 || v.status > 1 {
+			return 0, failed(max(r, uintptr(v.status)))
+		}
+		cores[i].limit = v.number
 	}
-	if r, _, _ := pdhFormatValue.Call(counter, asDouble, 0, uintptr(unsafe.Pointer(&v))); r != 0 || v.status > 1 {
-		return 0, failed(max(r, uintptr(v.status)))
-	}
-	if v.number <= 0 {
-		return 0, errors.New("no valid performance limit from Windows")
-	}
-	return v.number, nil
+	return lowestLimit(cores)
 }
 
 // readSoundcard returns the services of Dante Virtual Soundcard that do not run.

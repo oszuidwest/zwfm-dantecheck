@@ -71,6 +71,15 @@ func TestJudge(t *testing.T) {
 	flows := func(missing string, all ...dante.Flow) func(*Facts) {
 		return func(f *Facts) { f.Network.Value.Flows, f.Network.Value.Missing = all, missing }
 	}
+	cores := func(class uint8, limits ...float64) (all []core) {
+		for _, limit := range limits {
+			all = append(all, core{"", class, limit})
+		}
+		return all
+	}
+	limited := func(all ...[]core) func(*Facts) {
+		return func(f *Facts) { f.CPULimit = From(lowestLimit(fastest(slices.Concat(all...)))) }
+	}
 	const ms = time.Millisecond
 	for _, c := range []struct {
 		name   string
@@ -98,7 +107,15 @@ func TestJudge(t *testing.T) {
 		{"goes to sleep", func(f *Facts) { f.Sleep.Value.Standby = 30 * time.Minute }, "Sleep", Warning, "Sleep after 30 min"},
 		{"hibernates", func(f *Facts) { f.Sleep.Value.Hibernate = 3 * time.Hour }, "Sleep", Warning, "Hibernate after 3 h"},
 		{"fast startup", func(f *Facts) { f.FastBoot.Value = true }, "Fast startup", Warning, "On"},
-		{"limited processor", func(f *Facts) { f.CPULimit.Value = 79 }, "Processor performance limit", Warning, "79%"},
+		{"limited processor", func(f *Facts) { f.CPULimit.Value = 60 }, "Processor performance limit", Warning, "60%"},
+		// Measured on an i5-1235U without a limit.
+		{"efficiency cores", limited(cores(1, 100, 100, 100, 100), cores(0, 69, 69, 69, 69, 69, 69, 69, 69)), "Processor performance limit", Good, "No limit"},
+		{"limited, with efficiency cores", limited(cores(0, 52, 52), cores(1, 75, 75)), "Processor performance limit", Warning, "75%"},
+		{"equal cores", limited(cores(0, 100, 100, 100, 100)), "Processor performance limit", Good, "No limit"},
+		{"one limited core", limited(cores(0, 100, 100, 80, 100)), "Processor performance limit", Warning, "80%"},
+		{"no cores", limited(), "Processor performance limit", Unknown, "No valid"},
+		{"no limit read", limited(cores(0, 100, 0)), "Processor performance limit", Unknown, "No valid"},
+		{"negative limit", limited(cores(0, -1, 100)), "Processor performance limit", Unknown, "No valid"},
 		{"network throttling", func(f *Facts) { f.Throttle.Value = true }, "Network throttling", Warning, "On"},
 		{"stopped service", func(f *Facts) { f.Soundcard.Value = []string{"dvs.manager"} }, "Dante Virtual Soundcard", Bad, "dvs.manager"},
 

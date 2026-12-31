@@ -162,6 +162,15 @@ func TestReadSettings(t *testing.T) {
 	}
 }
 
+// Not every test machine has the counter, but the cores are always known.
+func TestReadCPULimit(t *testing.T) {
+	if cores, err := readCores(); err != nil || len(cores) != runtime.NumCPU() {
+		t.Errorf("%+v, %v", cores, err)
+	}
+	limit, err := readCPULimit()
+	t.Logf("%v%%, %v", limit, err)
+}
+
 func TestCoreTimes(t *testing.T) {
 	before, err := coreTimes()
 	if err != nil || len(before) != runtime.NumCPU() {
