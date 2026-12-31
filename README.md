@@ -62,7 +62,7 @@ The download has the version in its name. Rename it to `dantecheck.exe` first.
 | Sleep | on AC power, Windows goes to sleep or hibernates by itself | [Audinate][tuning] |
 | Fast startup | on | [Audinate][tuning] |
 | Processor performance limit | something in the PC, such as heat or power, limits the processor | own measurement, see below |
-| Processor sleep states | the processor goes into deep sleep, and packets to or from this PC are late or close to it | own measurement, see below |
+| Processor sleep states | the processor is in deep sleep 1% of the time or more, and packets to or from this PC are late or close to it | own measurement, see below |
 | Network throttling | Windows limits network traffic while audio plays | [Audinate][throttling] |
 | Dante Virtual Soundcard | its services are not running (problem) | |
 | Dante devices | a device is in another subnet (problem), or more than 10% of its status messages are missing or late | |

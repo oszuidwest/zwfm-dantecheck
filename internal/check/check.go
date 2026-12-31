@@ -388,7 +388,7 @@ func judgeDeepSleep(f Facts) Result {
 				return Warning, found + ", and packets are late or close to it",
 					"Turn off C-states in the BIOS. If you can't, turn off all processor sleep states in Windows as a test: run \"powercfg /setacvalueindex scheme_current sub_processor IDLEDISABLE 1\" and then \"powercfg /setactive scheme_current\". Then run a watch while this PC does nothing. The processor uses more power and gets warmer. To undo it, run the same commands with IDLEDISABLE 0."
 			case level == Good && len(s.Flows) > 0:
-				return Good, found + ", no late packets while listening", ""
+				return Good, found + ", no late packets measured while listening", ""
 			}
 			return Unknown, found + ", latency not fully measured", explain("", s.Missing)
 		})
