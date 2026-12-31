@@ -3,6 +3,7 @@ package check
 
 import (
 	"cmp"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -137,7 +138,7 @@ type Facts struct {
 	Plan     Fact[Plan]
 	Sleep    Fact[Sleep]
 	FastBoot Fact[bool]
-	CPULimit Fact[float64] // how fast the processor can run now, in percent
+	CPULimit Fact[float64] // how fast the slowest of the fast cores can run now, in percent
 	Throttle Fact[bool]    // Windows limits network traffic while audio plays
 
 	Soundcard Fact[[]string] // services of Dante Virtual Soundcard that do not run
@@ -192,6 +193,37 @@ func overlaps(subnet netip.Prefix, addrs []net.Addr) bool {
 		other, err := netip.ParsePrefix(a.String())
 		return err == nil && subnet.Overlaps(other)
 	})
+}
+
+// core is a logical processor.
+type core struct {
+	name  string  // processor group and number, as in the performance counters
+	class uint8   // a higher class is a faster kind of core
+	limit float64 // how fast it can run now, in percent
+}
+
+// fastest returns the cores of the fastest kind. Windows compares every core with the top speed of
+// that kind, so efficiency cores stay below 100% even if nothing is wrong.
+func fastest(cores []core) []core {
+	var top uint8
+	for _, c := range cores {
+		top = max(top, c.class)
+	}
+	return slices.DeleteFunc(cores, func(c core) bool { return c.class < top })
+}
+
+// lowestLimit returns the limit of the core that is held back most.
+func lowestLimit(cores []core) (float64, error) {
+	var lowest float64
+	for i, c := range cores {
+		if i == 0 || c.limit < lowest {
+			lowest = c.limit
+		}
+	}
+	if lowest <= 0 {
+		return 0, errors.New("no valid performance limit from Windows")
+	}
+	return lowest, nil
 }
 
 // Sentence starts with a capital.
@@ -327,7 +359,7 @@ func judgeWindows(f Facts) []Result {
 				return warnIf(on, "Off", "On",
 					"In "+powerOptions+", open \"Choose what the power buttons do\", then \"Change settings that are currently unavailable\", and clear \"Turn on fast startup\".")
 			}),
-		judge("Processor performance limit", "How fast the processor can run right now, compared with its rated speed. Below 100%, power or heat is usually holding it back.",
+		judge("Processor performance limit", "How fast the processor can run right now, compared with its rated speed. If it has fast and efficient cores, only the fast ones count. Below 100%, power or heat is usually holding it back.",
 			f.CPULimit, func(limit float64) (Level, string, string) {
 				return warnIf(limit < 99.5, "No limit", fmt.Sprintf("Limited to %.0f%%", limit),
 					"Run the stress test to check for late packets under load.")
