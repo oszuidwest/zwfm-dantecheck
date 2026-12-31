@@ -371,24 +371,24 @@ func judgeWindows(f Facts) []Result {
 	}
 }
 
-// judgeDeepSleep only warns if audio is late too: many PCs use deep sleep without a problem.
+// judgeDeepSleep only warns if packets are late or close to it too: many PCs use deep sleep without
+// a problem.
 func judgeDeepSleep(f Facts) Result {
 	r := judge("Processor sleep states", "A processor with nothing to do goes to sleep. Waking up from deep sleep (C2 or deeper) takes time, and that can delay audio. It's only a problem if packets are late or close to it.",
 		f.DeepSleep, func(deep float64) (Level, string, string) {
-			if deep < 1 {
-				if f.Plan.Value.NoDeep {
-					return Good, "No deep sleep, limited by the power plan", ""
-				}
-				return Good, "No deep sleep", ""
-			}
-			found := fmt.Sprintf("In deep sleep %.0f%% of the time", deep)
+			found := fmt.Sprintf("In deep sleep %.0f%% of the time at the start", deep)
 			s := f.Network.Value
-			switch level, _, _ := judgeFlows(s); {
+			level, _, _ := judgeFlows(s)
+			switch {
+			case deep < 1 && f.Plan.Value.NoDeep:
+				return Good, "Little or no deep sleep at the start, limited by the power plan", ""
+			case deep < 1:
+				return Good, "Little or no deep sleep at the start", ""
 			case level >= Warning:
 				return Warning, found + ", and packets are late or close to it",
-					"Turn off C-states in the BIOS. If you can't, turn off all sleep states as a test: run \"powercfg /setacvalueindex scheme_current sub_processor IDLEDISABLE 1\" and then \"powercfg /setactive scheme_current\". Then run a watch while this PC does nothing. The processor uses more power and gets warmer. To undo it, run the same commands with IDLEDISABLE 0."
+					"Turn off C-states in the BIOS. If you can't, turn off all processor sleep states in Windows as a test: run \"powercfg /setacvalueindex scheme_current sub_processor IDLEDISABLE 1\" and then \"powercfg /setactive scheme_current\". Then run a watch while this PC does nothing. The processor uses more power and gets warmer. To undo it, run the same commands with IDLEDISABLE 0."
 			case level == Good && len(s.Flows) > 0:
-				return Good, found + ", no late packets measured", ""
+				return Good, found + ", no late packets while listening", ""
 			}
 			return Unknown, found + ", latency not fully measured", explain("", s.Missing)
 		})

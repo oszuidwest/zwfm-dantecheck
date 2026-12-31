@@ -72,7 +72,7 @@ A classic NDIS driver handles packets with priority. With NetAdapterCx, a normal
 
 Some small PCs slow down the processor to stay within a limit for power or heat. That leaves less room for audio when the PC is busy. dantecheck shows the limit of the core that is held back most. If a processor has both fast and efficient cores, only the fast ones count. Windows compares all cores with the fast ones, so the efficient cores can stay below 100% when nothing is wrong.
 
-A processor with nothing to do goes to sleep. Waking up from deep sleep (C2 or deeper) takes time, and that can delay audio. It happens mostly when the PC does very little, so the stress test may not find it. On one of our PCs, turning off all sleep states removed almost all pauses of more than 5 ms. Allowing only the lightest state (C1) helped just a little. Another PC uses deep sleep without late packets, so deep sleep alone is not a warning.
+A processor with nothing to do goes to sleep. Waking up from deep sleep (C2 or deeper) takes time, and that can delay audio. It happens mostly when the PC does very little, so the stress test may not find it. On one of our PCs, turning off all sleep states removed almost all pauses of more than 5 ms. Allowing only the lightest state (C1) helped just a little. Another PC uses deep sleep without late packets, so deep sleep alone is not a warning. dantecheck measures the deep sleep for one second, at the start of a check.
 
 dantecheck leaves out interrupt moderation, receive buffers and jumbo frames, because there is no fixed requirement for them. It also leaves out switches. The clock isn't checked because Dante Virtual Soundcard needs those ports itself.
 

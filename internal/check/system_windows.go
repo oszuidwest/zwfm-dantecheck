@@ -57,8 +57,9 @@ var savings = []struct{ value, name string }{
 // Collect reads the facts of this PC. It opens everything for reading only.
 func Collect(a dante.Adapter) Facts {
 	f := Facts{
+		Drops:    From(readDrops(a.Interface)), // first, because the deep sleep takes a second
 		CPULimit: From(readCPULimit()), DeepSleep: From(readDeepSleep()), Soundcard: From(readSoundcard()),
-		Throttle: From(readThrottle(registry.LOCAL_MACHINE, mediaPath)), Drops: From(readDrops(a.Interface)), Address: From(readAddress(a)),
+		Throttle: From(readThrottle(registry.LOCAL_MACHINE, mediaPath)), Address: From(readAddress(a)),
 	}
 	f.readPower()
 	var key registry.Key
@@ -403,8 +404,8 @@ func readDeepSleep() (float64, error) {
 	return times[0] + times[1], nil
 }
 
-// readCounters reads performance counters of Windows in one go. Counters of time need a length to
-// measure over.
+// readCounters reads performance counters of Windows. Counters of time are measured between two
+// readings, so they need a length.
 func readCounters(length time.Duration, paths ...string) ([]float64, error) {
 	var query uintptr
 	failed := func(r uintptr) error { return fmt.Errorf("cannot read the performance counters: error 0x%x", r) }
