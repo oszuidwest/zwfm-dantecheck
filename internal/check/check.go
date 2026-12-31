@@ -197,7 +197,7 @@ func overlaps(subnet netip.Prefix, addrs []net.Addr) bool {
 
 // core is a logical processor.
 type core struct {
-	name  string  // group and number, which is also the name of its counter on a PC with one NUMA node
+	name  string  // group and number, the instance name of its counter with one group and one NUMA node
 	class uint8   // a higher class is a faster kind of core
 	limit float64 // how fast it can run now, in percent
 }
