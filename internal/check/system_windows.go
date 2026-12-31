@@ -57,8 +57,9 @@ var savings = []struct{ value, name string }{
 // Collect reads the facts of this PC. It opens everything for reading only.
 func Collect(a dante.Adapter) Facts {
 	f := Facts{
-		CPULimit: From(readCPULimit()), Soundcard: From(readSoundcard()),
-		Throttle: From(readThrottle(registry.LOCAL_MACHINE, mediaPath)), Drops: From(readDrops(a.Interface)), Address: From(readAddress(a)),
+		Drops:    From(readDrops(a.Interface)), // first, because the deep sleep takes a second
+		CPULimit: From(readCPULimit()), DeepSleep: From(readDeepSleep()), Soundcard: From(readSoundcard()),
+		Throttle: From(readThrottle(registry.LOCAL_MACHINE, mediaPath)), Address: From(readAddress(a)),
 	}
 	f.readPower()
 	var key registry.Key
@@ -262,6 +263,8 @@ var (
 
 	processorGroup = windows.GUID{Data1: 0x54533251, Data2: 0x82be, Data3: 0x4824, Data4: [8]byte{0x96, 0xc1, 0x47, 0xb6, 0x0b, 0x74, 0x0d, 0x00}}
 	processorMin   = windows.GUID{Data1: 0x893dee8e, Data2: 0x2bef, Data3: 0x41e0, Data4: [8]byte{0x89, 0xc6, 0xb5, 0x5d, 0x09, 0x29, 0x96, 0x4c}}
+	idleDisable    = windows.GUID{Data1: 0x5d76a2ca, Data2: 0xe8c0, Data3: 0x402f, Data4: [8]byte{0xa1, 0x33, 0x21, 0x58, 0x49, 0x2d, 0x58, 0xad}}
+	idleStateMax   = windows.GUID{Data1: 0x9943e905, Data2: 0x9a30, Data3: 0x4ec1, Data4: [8]byte{0x9b, 0x99, 0x44, 0xdd, 0x3b, 0x76, 0xf7, 0xa2}}
 	sleepGroup     = windows.GUID{Data1: 0x238c9fa8, Data2: 0x0aad, Data3: 0x41ed, Data4: [8]byte{0x83, 0xf4, 0x97, 0xbe, 0x24, 0x2c, 0x8f, 0x20}}
 	standbyAfter   = windows.GUID{Data1: 0x29f6c1db, Data2: 0x86da, Data3: 0x48c5, Data4: [8]byte{0x9f, 0xdb, 0xf2, 0xb6, 0x7b, 0x1f, 0x44, 0xda}}
 	hibernateAfter = windows.GUID{Data1: 0x9d7815a6, Data2: 0x7ee4, Data3: 0x497e, Data4: [8]byte{0x88, 0x88, 0x51, 0x5a, 0x05, 0xf0, 0x23, 0x64}}
@@ -297,7 +300,10 @@ func (f *Facts) readPower() {
 	name := make([]uint16, 256)
 	size := uint32(2 * len(name))
 	_, _, _ = readName.Call(0, uintptr(unsafe.Pointer(id)), 0, 0, uintptr(unsafe.Pointer(&name[0])), uintptr(unsafe.Pointer(&size))) // can stay empty
-	f.Plan = From(Plan{windows.UTF16ToString(name), minimum}, err)
+	// These two are only for the text of another row, so they may fail.
+	disabled, _ := readPlan(id, &processorGroup, &idleDisable)
+	deepest, _ := readPlan(id, &processorGroup, &idleStateMax)
+	f.Plan = From(Plan{windows.UTF16ToString(name), minimum, disabled == 1 || deepest == 1}, err)
 
 	standby, err := readPlan(id, &sleepGroup, &standbyAfter)
 	hibernate, errValue := readPlan(id, &sleepGroup, &hibernateAfter)
@@ -376,23 +382,52 @@ func readCPULimit() (float64, error) {
 		return 0, err
 	}
 	cores = fastest(cores)
+	paths := make([]string, len(cores))
+	for i, c := range cores {
+		paths[i] = `\Processor Information(` + c.name + `)\% Performance Limit`
+	}
+	limits, err := readCounters(0, paths...)
+	if err != nil {
+		return 0, err
+	}
+	for i := range cores {
+		cores[i].limit = limits[i]
+	}
+	return lowestLimit(cores)
+}
+
+func readDeepSleep() (float64, error) {
+	times, err := readCounters(time.Second, `\Processor Information(_Total)\% C2 Time`, `\Processor Information(_Total)\% C3 Time`)
+	if err != nil {
+		return 0, err
+	}
+	return times[0] + times[1], nil
+}
+
+// readCounters reads performance counters of Windows. Counters of time are measured between two
+// readings, so they need a length.
+func readCounters(length time.Duration, paths ...string) ([]float64, error) {
 	var query uintptr
-	failed := func(r uintptr) error { return fmt.Errorf("cannot read the performance limit: error 0x%x", r) }
+	failed := func(r uintptr) error { return fmt.Errorf("cannot read the performance counters: error 0x%x", r) }
 	if r, _, _ := pdhOpen.Call(0, 0, uintptr(unsafe.Pointer(&query))); r != 0 {
-		return 0, failed(r)
+		return nil, failed(r)
 	}
 	defer func() { _, _, _ = pdhClose.Call(query) }()
-	counters := make([]uintptr, len(cores))
-	for i, c := range cores {
-		path := windows.StringToUTF16Ptr(`\Processor Information(` + c.name + `)\% Performance Limit`)
-		if r, _, _ := pdhAdd.Call(query, uintptr(unsafe.Pointer(path)), 0, uintptr(unsafe.Pointer(&counters[i]))); r != 0 {
-			return 0, failed(r)
+	counters := make([]uintptr, len(paths))
+	for i, path := range paths {
+		if r, _, _ := pdhAdd.Call(query, uintptr(unsafe.Pointer(windows.StringToUTF16Ptr(path))), 0, uintptr(unsafe.Pointer(&counters[i]))); r != 0 {
+			return nil, failed(r)
 		}
 	}
 	if r, _, _ := pdhCollect.Call(query); r != 0 {
-		return 0, failed(r)
+		return nil, failed(r)
+	}
+	time.Sleep(length)
+	if r, _, _ := pdhCollect.Call(query); r != 0 {
+		return nil, failed(r)
 	}
 	const asDouble = 0x200
+	values := make([]float64, len(paths))
 	for i, counter := range counters {
 		var v struct {
 			status uint32
@@ -400,11 +435,11 @@ func readCPULimit() (float64, error) {
 			number float64
 		}
 		if r, _, _ := pdhFormatValue.Call(counter, asDouble, 0, uintptr(unsafe.Pointer(&v))); r != 0 || v.status > 1 {
-			return 0, failed(max(r, uintptr(v.status)))
+			return nil, failed(max(r, uintptr(v.status)))
 		}
-		cores[i].limit = v.number
+		values[i] = v.number
 	}
-	return lowestLimit(cores)
+	return values, nil
 }
 
 // readSoundcard returns the services of Dante Virtual Soundcard that do not run.
