@@ -30,6 +30,7 @@ func healthy() Facts {
 		Sleep:       known(Sleep{}),
 		FastBoot:    known(false),
 		CPULimit:    known(100.0),
+		DeepSleep:   known(0.0),
 		Throttle:    known(false),
 		Soundcard:   known([]string(nil)),
 		Network: known(dante.Snapshot{
@@ -81,6 +82,9 @@ func TestJudge(t *testing.T) {
 		return func(f *Facts) { f.CPULimit = From(lowestLimit(fastest(slices.Concat(all...)))) }
 	}
 	const ms = time.Millisecond
+	deepSleep := func(missing string, all ...dante.Flow) func(*Facts) {
+		return func(f *Facts) { f.DeepSleep.Value = 99; flows(missing, all...)(f) }
+	}
 	for _, c := range []struct {
 		name   string
 		change func(*Facts)
@@ -116,6 +120,16 @@ func TestJudge(t *testing.T) {
 		{"no cores", limited(), "Processor performance limit", Unknown, "No valid"},
 		{"no limit read", limited(cores(0, 100, 0)), "Processor performance limit", Unknown, "No valid"},
 		{"negative limit", limited(cores(0, -1, 100)), "Processor performance limit", Unknown, "No valid"},
+		{"deep sleep", deepSleep("", measured(ms, 0, 0)), "Processor sleep states", Good, "99% of the time, no late packets"},
+		{"deep sleep, late earlier", deepSleep("", measured(ms, 7, 0)), "Processor sleep states", Good, "no late packets"},
+		{"deep sleep, late now", deepSleep("", measured(ms, 0, 1)), "Processor sleep states", Warning, "packets are late"},
+		{"deep sleep, little headroom", deepSleep("", measured(5*ms, 0, 0)), "Processor sleep states", Warning, "packets are late or close"},
+		{"deep sleep, not complete", deepSleep("Something", measured(ms, 0, 0)), "Processor sleep states", Unknown, "not fully measured"},
+		{"deep sleep, no flows", deepSleep("No audio flows"), "Processor sleep states", Unknown, "not fully measured"},
+		{"deep sleep, no network", func(f *Facts) { f.DeepSleep.Value, f.Network = 99, Fact[dante.Snapshot]{} }, "Processor sleep states", Unknown, "not fully measured"},
+		{"almost no deep sleep, but late", func(f *Facts) { f.DeepSleep.Value = 0.9; flows("", measured(ms, 0, 1))(f) }, "Processor sleep states", Good, "No deep sleep"},
+		{"no deep sleep because of the plan", func(f *Facts) { f.Plan.Value.NoDeep = true }, "Processor sleep states", Good, "limited by the power plan"},
+		{"deep sleep not read", func(f *Facts) { f.DeepSleep = From(0.0, errors.New("no counter")) }, "Processor sleep states", Unknown, "No counter"},
 		{"network throttling", func(f *Facts) { f.Throttle.Value = true }, "Network throttling", Warning, "On"},
 		{"stopped service", func(f *Facts) { f.Soundcard.Value = []string{"dvs.manager"} }, "Dante Virtual Soundcard", Bad, "dvs.manager"},
 

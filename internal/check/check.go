@@ -119,6 +119,7 @@ type Address struct {
 type Plan struct {
 	Name    string
 	Minimum uint32 // minimum processor state when plugged in, in percent
+	NoDeep  bool   // keeps the processor out of deep sleep when plugged in
 }
 
 // Sleep is how long Windows waits before it sleeps when plugged in. Zero is never.
@@ -135,11 +136,12 @@ type Facts struct {
 	PowerOff    Fact[bool] // Windows can turn off the adapter
 	Drops       Fact[Drops]
 
-	Plan     Fact[Plan]
-	Sleep    Fact[Sleep]
-	FastBoot Fact[bool]
-	CPULimit Fact[float64] // how fast the slowest of the fast cores can run now, in percent
-	Throttle Fact[bool]    // Windows limits network traffic while audio plays
+	Plan      Fact[Plan]
+	Sleep     Fact[Sleep]
+	FastBoot  Fact[bool]
+	CPULimit  Fact[float64] // how fast the slowest of the fast cores can run now, in percent
+	DeepSleep Fact[float64] // how long the processor is in sleep state C2 or deeper, in percent
+	Throttle  Fact[bool]    // Windows limits network traffic while audio plays
 
 	Soundcard Fact[[]string] // services of Dante Virtual Soundcard that do not run
 	Network   Fact[dante.Snapshot]
@@ -361,11 +363,37 @@ func judgeWindows(f Facts) []Result {
 				return warnIf(limit < 99.5, "No limit", fmt.Sprintf("Limited to %.0f%%", limit),
 					"Run the stress test to check for late packets under load.")
 			}),
+		judgeDeepSleep(f),
 		judge("Network throttling", "Windows can limit network traffic while a program plays audio. That can delay Dante audio.",
 			f.Throttle, func(on bool) (Level, string, string) {
 				return warnIf(on, "Off", "On", "Let Dante Virtual Soundcard manage network throttling when it offers to, then restart this PC.")
 			}),
 	}
+}
+
+// judgeDeepSleep only warns if audio is late too: many PCs use deep sleep without a problem.
+func judgeDeepSleep(f Facts) Result {
+	r := judge("Processor sleep states", "A processor with nothing to do goes to sleep. Waking up from deep sleep (C2 or deeper) takes time, and that can delay audio. It's only a problem if packets are late or close to it.",
+		f.DeepSleep, func(deep float64) (Level, string, string) {
+			if deep < 1 {
+				if f.Plan.Value.NoDeep {
+					return Good, "No deep sleep, limited by the power plan", ""
+				}
+				return Good, "No deep sleep", ""
+			}
+			found := fmt.Sprintf("In deep sleep %.0f%% of the time", deep)
+			s := f.Network.Value
+			switch level, _, _ := judgeFlows(s); {
+			case level >= Warning:
+				return Warning, found + ", and packets are late or close to it",
+					"Turn off C-states in the BIOS. If you can't, turn off all sleep states as a test: run \"powercfg /setacvalueindex scheme_current sub_processor IDLEDISABLE 1\" and then \"powercfg /setactive scheme_current\". Then run a watch while this PC does nothing. The processor uses more power and gets warmer. To undo it, run the same commands with IDLEDISABLE 0."
+			case level == Good && len(s.Flows) > 0:
+				return Good, found + ", no late packets measured", ""
+			}
+			return Unknown, found + ", latency not fully measured", explain("", s.Missing)
+		})
+	r.Live = f.DeepSleep.Known
+	return r
 }
 
 func judgeDante(f Facts) []Result {

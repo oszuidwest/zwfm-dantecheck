@@ -171,6 +171,18 @@ func TestReadCPULimit(t *testing.T) {
 	t.Logf("%v%%, %v", limit, err)
 }
 
+// Not every test machine has these counters.
+func TestReadDeepSleep(t *testing.T) {
+	deep, err := readDeepSleep()
+	t.Logf("%v%%, %v", deep, err)
+	if deep < 0 || deep > 101 {
+		t.Errorf("%v%%", deep)
+	}
+	if v, err := readCounters(0, `\Processor Information(_Total)\% Missing`); err == nil {
+		t.Errorf("a missing counter gives %v", v)
+	}
+}
+
 func TestCoreTimes(t *testing.T) {
 	before, err := coreTimes()
 	if err != nil || len(before) != runtime.NumCPU() {
