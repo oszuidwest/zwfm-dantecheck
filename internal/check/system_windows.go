@@ -338,6 +338,8 @@ var (
 	pdhClose       = pdh.NewProc("PdhCloseQuery")
 )
 
+var getCPUSets = windows.NewLazySystemDLL("kernel32.dll").NewProc("GetSystemCpuSetInformation")
+
 // cpuSet is the first part of SYSTEM_CPU_SET_INFORMATION.
 type cpuSet struct {
 	size, kind, _ uint32
@@ -347,7 +349,6 @@ type cpuSet struct {
 	class         uint8
 }
 
-// readCores lists the logical processors.
 func readCores() ([]core, error) {
 	data := make([]byte, 64<<10) // a record has 32 bytes, but that can grow
 	var size uint32
@@ -369,7 +370,6 @@ func readCores() ([]core, error) {
 	return cores, nil
 }
 
-// readCPULimit reads how fast the slowest of the fast cores can run now, in percent.
 func readCPULimit() (float64, error) {
 	cores, err := readCores()
 	if err != nil {
@@ -448,11 +448,7 @@ func coreTimes() ([]coreTime, error) {
 	return rows[:size/uint32(unsafe.Sizeof(rows[0]))], nil
 }
 
-var (
-	kernel32              = windows.NewLazySystemDLL("kernel32.dll")
-	setThreadAffinityMask = kernel32.NewProc("SetThreadAffinityMask")
-	getCPUSets            = kernel32.NewProc("GetSystemCpuSetInformation")
-)
+var setThreadAffinityMask = windows.NewLazySystemDLL("kernel32.dll").NewProc("SetThreadAffinityMask")
 
 // pin ties the current thread to a core. If that fails, the load per core shows it.
 func pin(core int) {

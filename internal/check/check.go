@@ -202,8 +202,8 @@ type core struct {
 	limit float64 // how fast it can run now, in percent
 }
 
-// fastest returns the cores of the fastest kind. Windows compares every core with the top speed of
-// that kind, so efficiency cores stay below 100% even if nothing is wrong.
+// fastest returns the cores of the fastest kind. Windows compares every core with the rated speed
+// of that kind, so efficiency cores stay below 100% even if nothing is wrong.
 func fastest(cores []core) []core {
 	var top uint8
 	for _, c := range cores {
@@ -214,16 +214,13 @@ func fastest(cores []core) []core {
 
 // lowestLimit returns the limit of the core that is held back most.
 func lowestLimit(cores []core) (float64, error) {
-	var lowest float64
-	for i, c := range cores {
-		if i == 0 || c.limit < lowest {
-			lowest = c.limit
+	if len(cores) > 0 {
+		lowest := slices.MinFunc(cores, func(a, b core) int { return cmp.Compare(a.limit, b.limit) })
+		if lowest.limit > 0 {
+			return lowest.limit, nil
 		}
 	}
-	if lowest <= 0 {
-		return 0, errors.New("no valid performance limit from Windows")
-	}
-	return lowest, nil
+	return 0, errors.New("no valid performance limit from Windows")
 }
 
 // Sentence starts with a capital.
@@ -359,7 +356,7 @@ func judgeWindows(f Facts) []Result {
 				return warnIf(on, "Off", "On",
 					"In "+powerOptions+", open \"Choose what the power buttons do\", then \"Change settings that are currently unavailable\", and clear \"Turn on fast startup\".")
 			}),
-		judge("Processor performance limit", "How fast the processor can run right now, compared with its rated speed. If it has fast and efficient cores, only the fast ones count. Below 100%, power or heat is usually holding it back.",
+		judge("Processor performance limit", "How fast the processor can run right now, compared with its rated speed. The percentage is the lowest of all cores. If the processor has fast and efficient cores, only the fast ones count. Below 100%, power or heat is usually holding it back.",
 			f.CPULimit, func(limit float64) (Level, string, string) {
 				return warnIf(limit < 99.5, "No limit", fmt.Sprintf("Limited to %.0f%%", limit),
 					"Run the stress test to check for late packets under load.")
