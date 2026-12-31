@@ -392,10 +392,6 @@ func readCPULimit() (float64, error) {
 	if r, _, _ := pdhCollect.Call(query); r != 0 {
 		return 0, failed(r)
 	}
-	time.Sleep(200 * time.Millisecond)
-	if r, _, _ := pdhCollect.Call(query); r != 0 {
-		return 0, failed(r)
-	}
 	const asDouble = 0x200
 	for i, counter := range counters {
 		var v struct {

@@ -197,13 +197,13 @@ func overlaps(subnet netip.Prefix, addrs []net.Addr) bool {
 
 // core is a logical processor.
 type core struct {
-	name  string  // processor group and number, as in the performance counters
+	name  string  // group and number, which is also the name of its counter on a PC with one NUMA node
 	class uint8   // a higher class is a faster kind of core
 	limit float64 // how fast it can run now, in percent
 }
 
 // fastest returns the cores of the fastest kind. Windows compares every core with the rated speed
-// of that kind, so efficiency cores stay below 100% even if nothing is wrong.
+// of that kind, so efficiency cores can stay below 100% when nothing is wrong.
 func fastest(cores []core) []core {
 	var top uint8
 	for _, c := range cores {
